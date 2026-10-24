@@ -1,0 +1,12 @@
+# Nur im Heim-LAN erreichbar, aber mit gültigem HTTPS-Zertifikat
+# (HTTPS ist Pflicht für Service Worker, "Zum Startbildschirm" und das Teilen-Menü).
+# Zertifikat wie bei deinen anderen LAN-Diensten (z. B. hausfunk) über die DNS-Challenge.
+# NICHT im Cloudflare Tunnel eintragen.
+
+bilderrahmen.christian-hagedorn.de {
+	@lan remote_ip private_ranges
+	handle @lan {
+		reverse_proxy 192.168.X.Y:3000
+	}
+	respond "Nur im Heimnetz" 403
+}

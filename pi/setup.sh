@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Richtet einen Raspberry Pi (3 oder neuer) als Bilderrahmen ein.
+# Basis: Raspberry Pi OS Lite (Bookworm oder Trixie), KEIN Desktop nötig.
+#
+# Aufruf:
+#   sudo ./setup.sh <frame-url> [drehung]
+# Beispiele:
+#   sudo ./setup.sh https://bilderrahmen.christian-hagedorn.de/frame/1
+#   sudo ./setup.sh https://bilderrahmen.christian-hagedorn.de/frame/2 90   # Hochformat
+#
+# Drehung: normal | 90 | 180 | 270
+set -euo pipefail
+
+URL="${1:?Bitte die Frame-URL angeben, z. B. https://bilderrahmen.example.de/frame/1}"
+ROTATE="${2:-normal}"
+KIOSK_USER="${SUDO_USER:-pi}"
+
+if [[ $EUID -ne 0 ]]; then
+  echo "Bitte mit sudo ausführen." >&2
+  exit 1
+fi
+case "$ROTATE" in normal|90|180|270) ;; *) echo "Drehung muss normal, 90, 180 oder 270 sein" >&2; exit 1 ;; esac
+
+echo "==> Pakete installieren (cage, Chromium, wlr-randr, cec-utils)"
+apt-get update
+if apt-cache show chromium-browser >/dev/null 2>&1 && ! apt-cache show chromium-browser 2>/dev/null | grep -q "transitional"; then
+  CHROMIUM_PKG=chromium-browser
+else
+  CHROMIUM_PKG=chromium
+fi
+apt-get install -y --no-install-recommends cage "$CHROMIUM_PKG" wlr-randr cec-utils fonts-dejavu-core
+CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
+
+echo "==> Startskript schreiben"
+cat >/usr/local/bin/bilderrahmen-kiosk <<EOF
+#!/usr/bin/env bash
+# Läuft innerhalb von cage (Wayland-Kiosk-Compositor)
+URL="$URL"
+ROTATE="$ROTATE"
+
+# Bildschirm drehen (erster angeschlossener Ausgang)
+if [[ "\$ROTATE" != "normal" ]]; then
+  OUT="\$(wlr-randr | awk '/^[A-Z]/{print \$1; exit}')"
+  [[ -n "\$OUT" ]] && wlr-randr --output "\$OUT" --transform "\$ROTATE" || true
+fi
+
+# Nach Stromausfall keine "Wiederherstellen?"-Leiste anzeigen
+PREF="\$HOME/.config/chromium/Default/Preferences"
+if [[ -f "\$PREF" ]]; then
+  sed -i 's/"exited_cleanly":false/"exited_cleanly":true/; s/"exit_type":"[^"]*"/"exit_type":"Normal"/' "\$PREF"
+fi
+
+exec $CHROMIUM_BIN \\
+  --kiosk "\$URL" \\
+  --ozone-platform=wayland \\
+  --noerrdialogs --disable-infobars --no-first-run \\
+  --disable-features=Translate,MediaRouter,HardwareMediaKeyHandling \\
+  --disable-pinch --overscroll-history-navigation=0 \\
+  --check-for-update-interval=31536000 \\
+  --password-store=basic \\
+  --renderer-process-limit=2 \\
+  --disk-cache-size=268435456
+EOF
+chmod +x /usr/local/bin/bilderrahmen-kiosk
+
+echo "==> systemd-Dienst anlegen (startet auf tty1, ohne Desktop)"
+cat >/etc/systemd/system/bilderrahmen-kiosk.service <<EOF
+[Unit]
+Description=Bilderrahmen Kiosk (cage + Chromium)
+After=systemd-user-sessions.service network-online.target
+Wants=network-online.target
+Conflicts=getty@tty1.service
+
+[Service]
+User=$KIOSK_USER
+PAMName=login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+StandardInput=tty-fail
+StandardOutput=journal
+StandardError=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+Environment=XDG_SESSION_TYPE=wayland
+ExecStart=/usr/bin/cage -d -- /usr/local/bin/bilderrahmen-kiosk
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=graphical.target
+EOF
+
+# Benutzer braucht Zugriff auf GPU und Eingabegeräte
+usermod -aG video,render,input "$KIOSK_USER" || true
+
+systemctl daemon-reload
+systemctl disable getty@tty1.service >/dev/null 2>&1 || true
+systemctl enable bilderrahmen-kiosk.service
+systemctl set-default graphical.target
+
+echo "==> Kein Bildschirmschoner auf der Konsole"
+if [[ -f /boot/firmware/cmdline.txt ]]; then CMDLINE=/boot/firmware/cmdline.txt; else CMDLINE=/boot/cmdline.txt; fi
+grep -q "consoleblank=0" "$CMDLINE" || sed -i '1 s/$/ consoleblank=0/' "$CMDLINE"
+
+echo
+echo "Fertig. Neustart mit: sudo reboot"
+echo "Logs ansehen:       journalctl -u bilderrahmen-kiosk -f"
+echo "Bildschirm per CEC: echo 'standby 0' | cec-client -s -d 1   /   echo 'on 0' | cec-client -s -d 1"
