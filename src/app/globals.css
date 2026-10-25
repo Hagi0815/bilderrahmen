@@ -21,6 +21,8 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 a { color: inherit; }
+/* Rahmen-Ansicht: nirgends einen Mauszeiger zeigen, auch vor dem Laden */
+html:has([data-frame]), html:has([data-frame]) * { cursor: none !important; }
 button, input, select { font: inherit; color: inherit; }
 
 /* ---------- Kopfzeile ---------- */

@@ -63,6 +63,26 @@ exec $CHROMIUM_BIN \\
 EOF
 chmod +x /usr/local/bin/bilderrahmen-kiosk
 
+echo "==> Mauszeiger ausblenden (unsichtbares Cursor-Theme)"
+KIOSK_HOME="$(getent passwd "$KIOSK_USER" | cut -d: -f6)"
+CURSOR_DIR="$KIOSK_HOME/.icons/default/cursors"
+mkdir -p "$CURSOR_DIR"
+# 1x1 Pixel, komplett transparent, im Xcursor-Format
+python3 - "$CURSOR_DIR/left_ptr" <<'PY'
+import struct, sys
+data = (struct.pack('<4sIII', b'Xcur', 16, 0x10000, 1)
+        + struct.pack('<III', 0xfffd0002, 24, 28)
+        + struct.pack('<9I', 36, 0xfffd0002, 24, 1, 1, 1, 0, 0, 0)
+        + struct.pack('<I', 0))
+open(sys.argv[1], 'wb').write(data)
+PY
+for n in default arrow top_left_arrow pointer hand1 hand2 text xterm wait watch progress \
+         left_ptr_watch crosshair move grab grabbing all-scroll not-allowed help; do
+  ln -sf left_ptr "$CURSOR_DIR/$n"
+done
+printf '[Icon Theme]\nName=default\n' >"$KIOSK_HOME/.icons/default/index.theme"
+chown -R "$KIOSK_USER": "$KIOSK_HOME/.icons"
+
 echo "==> systemd-Dienst anlegen (startet auf tty1, ohne Desktop)"
 cat >/etc/systemd/system/bilderrahmen-kiosk.service <<EOF
 [Unit]
@@ -84,6 +104,8 @@ StandardError=journal
 UtmpIdentifier=tty1
 UtmpMode=user
 Environment=XDG_SESSION_TYPE=wayland
+Environment=XCURSOR_THEME=default
+Environment=XCURSOR_SIZE=24
 ExecStart=/usr/bin/cage -d -- /usr/local/bin/bilderrahmen-kiosk
 Restart=always
 RestartSec=5

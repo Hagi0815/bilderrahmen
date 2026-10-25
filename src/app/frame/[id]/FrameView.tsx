@@ -168,7 +168,7 @@ export default function FrameView({ id }: { id: number }) {
   const fit = frame?.fit ?? 'contain';
 
   return (
-    <div className={styles.stage}>
+    <div className={styles.stage} data-frame>
       {layers.map((slot, i) =>
         slot ? (
           <figure
