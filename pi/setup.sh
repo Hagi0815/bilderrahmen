@@ -28,8 +28,18 @@ if apt-cache show chromium-browser >/dev/null 2>&1 && ! apt-cache show chromium-
 else
   CHROMIUM_PKG=chromium
 fi
-apt-get install -y --no-install-recommends cage "$CHROMIUM_PKG" wlr-randr cec-utils fonts-dejavu-core
+apt-get install -y --no-install-recommends cage "$CHROMIUM_PKG" wlr-randr cec-utils fonts-dejavu-core python3
+# wlopm (Bildschirm in Standby) gibt es nicht in jeder Version -> optional
+apt-get install -y --no-install-recommends wlopm 2>/dev/null || echo "   (wlopm nicht verfügbar, nutze wlr-randr)"
 CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
+
+echo "==> Konfiguration /etc/bilderrahmen.conf"
+cat >/etc/bilderrahmen.conf <<EOF
+# Adresse dieses Rahmens
+URL="$URL"
+# Fernseher per HDMI-CEC aus-/einschalten: auto | nein
+CEC="${CEC:-auto}"
+EOF
 
 echo "==> Startskript schreiben"
 cat >/usr/local/bin/bilderrahmen-kiosk <<EOF
@@ -138,9 +148,37 @@ EOF
 # Benutzer braucht Zugriff auf GPU und Eingabegeräte
 usermod -aG video,render,input "$KIOSK_USER" || true
 
+echo "==> Nachtruhe-Dienst (Bildschirm wirklich ausschalten)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$SCRIPT_DIR/bilderrahmen-power.py" ]]; then
+  install -m 755 "$SCRIPT_DIR/bilderrahmen-power.py" /usr/local/bin/bilderrahmen-power
+else
+  curl -fsSL https://raw.githubusercontent.com/Hagi0815/bilderrahmen/main/pi/bilderrahmen-power.py \
+    -o /usr/local/bin/bilderrahmen-power
+  chmod 755 /usr/local/bin/bilderrahmen-power
+fi
+KIOSK_UID="$(id -u "$KIOSK_USER")"
+cat >/etc/systemd/system/bilderrahmen-power.service <<EOF
+[Unit]
+Description=Bilderrahmen Nachtruhe (Bildschirm aus/an)
+After=bilderrahmen-kiosk.service
+BindsTo=bilderrahmen-kiosk.service
+
+[Service]
+User=$KIOSK_USER
+Environment=XDG_RUNTIME_DIR=/run/user/$KIOSK_UID
+ExecStartPre=/bin/sleep 15
+ExecStart=/usr/local/bin/bilderrahmen-power
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=bilderrahmen-kiosk.service
+EOF
+
 systemctl daemon-reload
 systemctl disable getty@tty1.service >/dev/null 2>&1 || true
-systemctl enable bilderrahmen-kiosk.service
+systemctl enable bilderrahmen-kiosk.service bilderrahmen-power.service
 systemctl set-default graphical.target
 
 echo "==> Kein Bildschirmschoner auf der Konsole"
@@ -150,4 +188,5 @@ grep -q "consoleblank=0" "$CMDLINE" || sed -i '1 s/$/ consoleblank=0/' "$CMDLINE
 echo
 echo "Fertig. Neustart mit: sudo reboot"
 echo "Logs ansehen:       journalctl -u bilderrahmen-kiosk -f"
-echo "Bildschirm per CEC: echo 'standby 0' | cec-client -s -d 1   /   echo 'on 0' | cec-client -s -d 1"
+echo "Nachtruhe-Log:      journalctl -u bilderrahmen-power -f"
+echo "Bildschirm testen:  sudo -u $KIOSK_USER XDG_RUNTIME_DIR=/run/user/$KIOSK_UID bilderrahmen-power off   (bzw. on)"
