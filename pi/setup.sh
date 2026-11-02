@@ -55,6 +55,7 @@ exec $CHROMIUM_BIN \\
   --ozone-platform=wayland \\
   --noerrdialogs --disable-infobars --no-first-run \\
   --disable-features=Translate,MediaRouter,HardwareMediaKeyHandling \\
+  --lang=de --accept-lang=de-DE,de \\
   --disable-pinch --overscroll-history-navigation=0 \\
   --check-for-update-interval=31536000 \\
   --password-store=basic \\
@@ -62,6 +63,26 @@ exec $CHROMIUM_BIN \\
   --disk-cache-size=268435456
 EOF
 chmod +x /usr/local/bin/bilderrahmen-kiosk
+
+echo "==> Chromium-Richtlinien: keine Übersetzen-Leiste, keine Popups"
+# Richtlinien greifen zuverlässiger als --disable-features, das von den
+# Standard-Flags des Pakets (/etc/chromium.d) überschrieben werden kann.
+for d in /etc/chromium/policies/managed /etc/chromium-browser/policies/managed; do
+  mkdir -p "$d"
+  cat >"$d/bilderrahmen.json" <<'EOF'
+{
+  "TranslateEnabled": false,
+  "SpellcheckEnabled": false,
+  "PasswordManagerEnabled": false,
+  "AutofillAddressEnabled": false,
+  "BrowserSignin": 0,
+  "DefaultNotificationsSetting": 2,
+  "DefaultGeolocationSetting": 2,
+  "PromotionalTabsEnabled": false,
+  "ApplicationLocaleValue": "de"
+}
+EOF
+done
 
 echo "==> Mauszeiger ausblenden (unsichtbares Cursor-Theme)"
 KIOSK_HOME="$(getent passwd "$KIOSK_USER" | cut -d: -f6)"
