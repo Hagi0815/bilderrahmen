@@ -376,7 +376,7 @@ export default function FrameView({ id }: { id: number }) {
       )}
 
       {frame?.showInfo && !dark && (
-        <aside className={styles.info}>
+        <aside className={styles.info} style={{ '--info-scale': (frame.infoSize ?? 100) / 100 } as React.CSSProperties}>
           <div className={styles.clock}>{now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</div>
           <div className={styles.today}>
             {now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}

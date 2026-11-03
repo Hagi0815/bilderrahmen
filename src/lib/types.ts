@@ -33,6 +33,7 @@ export type Frame = {
   memories: boolean;
   pairPortraits: boolean;
   showVideos: boolean;
+  infoSize: number;
   version: string;
 };
 

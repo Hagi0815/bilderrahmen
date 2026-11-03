@@ -99,6 +99,8 @@
 }
 
 .value {
+  /* Werte aus IP-Symcon: Größe aus den Einstellungen ("Schriftgröße der Info-Leiste") */
+  font-size: calc(1em * var(--info-scale, 1));
   display: flex;
   justify-content: flex-end;
   gap: 0.5em;

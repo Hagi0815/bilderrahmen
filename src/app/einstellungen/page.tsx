@@ -200,6 +200,17 @@ function FrameCard(props: { frame: Frame; albums: Album[]; origin: string; onCha
         checked={f.showInfo}
         onChange={(v) => set('showInfo', v)}
       />
+      {f.showInfo && (
+        <label className="field">
+          <span>Schriftgröße der Info-Leiste</span>
+          <select className="select" value={f.infoSize} onChange={(e) => set('infoSize', Number(e.target.value))}>
+            {[[80, 'Klein'], [100, 'Normal'], [130, 'Groß'], [160, 'Sehr groß'], [200, 'Riesig']].map(([v, l]) => (
+              <option key={v} value={v}>{l}</option>
+            ))}
+            {![80, 100, 130, 160, 200].includes(f.infoSize) && <option value={f.infoSize}>{f.infoSize} %</option>}
+          </select>
+        </label>
+      )}
       <Toggle label="„Heute vor X Jahren“ einstreuen" checked={f.memories} onChange={(v) => set('memories', v)} />
       <Toggle
         label="Hochformat-Bilder paarweise zeigen"

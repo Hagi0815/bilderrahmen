@@ -49,6 +49,7 @@ export type FrameRow = {
   memories: number;
   pair_portraits: number;
   show_videos: number;
+  info_size: number;
   last_seen: number | null;
 };
 
@@ -122,6 +123,7 @@ function open() {
     memories: 'INTEGER NOT NULL DEFAULT 1',
     pair_portraits: 'INTEGER NOT NULL DEFAULT 1',
     show_videos: 'INTEGER NOT NULL DEFAULT 1',
+    info_size: 'INTEGER NOT NULL DEFAULT 100',
     last_seen: 'INTEGER',
   });
 
