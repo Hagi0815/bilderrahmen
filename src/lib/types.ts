@@ -34,6 +34,7 @@ export type Frame = {
   pairPortraits: boolean;
   showVideos: boolean;
   infoSize: number;
+  clockSize: number;
   version: string;
 };
 

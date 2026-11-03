@@ -50,6 +50,7 @@ export function publicFrame(f: FrameRow) {
     pairPortraits: !!f.pair_portraits,
     showVideos: !!f.show_videos,
     infoSize: f.info_size,
+    clockSize: f.clock_size,
     version: String(f.updated_at),
   };
 }
@@ -121,6 +122,7 @@ type FrameInput = Partial<{
   pairPortraits: boolean;
   showVideos: boolean;
   infoSize: number;
+  clockSize: number;
 }>;
 
 const flag = (v: boolean | undefined, cur: number | undefined, def: number) =>
@@ -147,6 +149,7 @@ export function saveFrame(id: number | null, input: FrameInput) {
     pair_portraits: flag(input.pairPortraits, cur?.pair_portraits, 1),
     show_videos: flag(input.showVideos, cur?.show_videos, 1),
     info_size: Math.min(250, Math.max(60, Math.round(Number(input.infoSize ?? cur?.info_size ?? 100)))),
+    clock_size: Math.min(250, Math.max(60, Math.round(Number(input.clockSize ?? cur?.clock_size ?? 100)))),
     updated_at: Date.now(),
   };
 

@@ -110,6 +110,30 @@ export default function SettingsPage() {
   );
 }
 
+const SIZES: [number, string][] = [
+  [80, 'Klein'],
+  [100, 'Normal'],
+  [130, 'Groß'],
+  [160, 'Sehr groß'],
+  [200, 'Riesig'],
+];
+
+function SizeSelect(props: { label: string; value: number; onChange: (v: number) => void }) {
+  return (
+    <label className="field">
+      <span>{props.label}</span>
+      <select className="select" value={props.value} onChange={(e) => props.onChange(Number(e.target.value))}>
+        {SIZES.map(([v, l]) => (
+          <option key={v} value={v}>
+            {l}
+          </option>
+        ))}
+        {!SIZES.some(([v]) => v === props.value) && <option value={props.value}>{props.value} %</option>}
+      </select>
+    </label>
+  );
+}
+
 function Toggle(props: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="switch">
@@ -201,15 +225,10 @@ function FrameCard(props: { frame: Frame; albums: Album[]; origin: string; onCha
         onChange={(v) => set('showInfo', v)}
       />
       {f.showInfo && (
-        <label className="field">
-          <span>Schriftgröße der Info-Leiste</span>
-          <select className="select" value={f.infoSize} onChange={(e) => set('infoSize', Number(e.target.value))}>
-            {[[80, 'Klein'], [100, 'Normal'], [130, 'Groß'], [160, 'Sehr groß'], [200, 'Riesig']].map(([v, l]) => (
-              <option key={v} value={v}>{l}</option>
-            ))}
-            {![80, 100, 130, 160, 200].includes(f.infoSize) && <option value={f.infoSize}>{f.infoSize} %</option>}
-          </select>
-        </label>
+        <div className="row">
+          <SizeSelect label="Größe Uhr & Datum" value={f.clockSize} onChange={(v) => set('clockSize', v)} />
+          <SizeSelect label="Größe Werte" value={f.infoSize} onChange={(v) => set('infoSize', v)} />
+        </div>
       )}
       <Toggle label="„Heute vor X Jahren“ einstreuen" checked={f.memories} onChange={(v) => set('memories', v)} />
       <Toggle
