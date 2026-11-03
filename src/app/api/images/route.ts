@@ -1,12 +1,14 @@
 import { db, type ImageRow } from '@/lib/db';
 import { addImages, publicImage } from '@/lib/images';
 import { albumIdFrom, json } from '@/lib/http';
+import { resumePending } from '@/lib/video';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // GET /api/images?album=3 | album=none | (alle)
 export async function GET(req: Request) {
+  resumePending();
   const album = new URL(req.url).searchParams.get('album');
   let rows: ImageRow[];
   if (album === 'none') {

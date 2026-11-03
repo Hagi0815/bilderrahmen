@@ -13,7 +13,12 @@ set -euo pipefail
 
 URL="${1:?Bitte die Frame-URL angeben, z. B. https://bilderrahmen.example.de/frame/1}"
 ROTATE="${2:-normal}"
-KIOSK_USER="${SUDO_USER:-pi}"
+KIOSK_USER="${KIOSK_USER:-${SUDO_USER:-pi}}"
+# bestehende Einstellungen (CEC, SYSTEM_UPGRADE) bei erneutem Aufruf übernehmen
+if [[ -f /etc/bilderrahmen.conf ]]; then
+  CEC="${CEC:-$(sed -n 's/^CEC="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/bilderrahmen.conf)}"
+  SYSTEM_UPGRADE="${SYSTEM_UPGRADE:-$(sed -n 's/^SYSTEM_UPGRADE="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' /etc/bilderrahmen.conf)}"
+fi
 
 if [[ $EUID -ne 0 ]]; then
   echo "Bitte mit sudo ausführen." >&2
@@ -35,10 +40,17 @@ CHROMIUM_BIN="$(command -v chromium-browser || command -v chromium)"
 
 echo "==> Konfiguration /etc/bilderrahmen.conf"
 cat >/etc/bilderrahmen.conf <<EOF
+# Wird von setup.sh geschrieben und vom nächtlichen Update wiederverwendet.
 # Adresse dieses Rahmens
 URL="$URL"
+# Drehung: normal | 90 | 180 | 270
+ROTATE="$ROTATE"
+# Benutzer, unter dem der Kiosk läuft
+KIOSK_USER="$KIOSK_USER"
 # Fernseher per HDMI-CEC aus-/einschalten: auto | nein
 CEC="${CEC:-auto}"
+# Nachts auch Systempakete aktualisieren (und bei Bedarf neu starten): ja | nein
+SYSTEM_UPGRADE="${SYSTEM_UPGRADE:-ja}"
 EOF
 
 echo "==> Startskript schreiben"
@@ -150,13 +162,18 @@ usermod -aG video,render,input "$KIOSK_USER" || true
 
 echo "==> Nachtruhe-Dienst (Bildschirm wirklich ausschalten)"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [[ -f "$SCRIPT_DIR/bilderrahmen-power.py" ]]; then
-  install -m 755 "$SCRIPT_DIR/bilderrahmen-power.py" /usr/local/bin/bilderrahmen-power
-else
-  curl -fsSL https://raw.githubusercontent.com/Hagi0815/bilderrahmen/main/pi/bilderrahmen-power.py \
-    -o /usr/local/bin/bilderrahmen-power
-  chmod 755 /usr/local/bin/bilderrahmen-power
-fi
+REPO_RAW="https://raw.githubusercontent.com/Hagi0815/bilderrahmen/main/pi"
+# Hilfsdateien neben setup.sh nehmen, sonst aus GitHub holen
+fetch_tool() {  # <datei im repo> <ziel>
+  if [[ -f "$SCRIPT_DIR/$1" ]]; then
+    install -m 755 "$SCRIPT_DIR/$1" "$2"
+  else
+    curl -fsSL "$REPO_RAW/$1" -o "$2"
+    chmod 755 "$2"
+  fi
+}
+fetch_tool bilderrahmen-power.py /usr/local/bin/bilderrahmen-power
+fetch_tool bilderrahmen-update.sh /usr/local/bin/bilderrahmen-update
 KIOSK_UID="$(id -u "$KIOSK_USER")"
 cat >/etc/systemd/system/bilderrahmen-power.service <<EOF
 [Unit]
@@ -176,9 +193,34 @@ RestartSec=10
 WantedBy=bilderrahmen-kiosk.service
 EOF
 
+echo "==> Nächtliches Update (03:00–04:00 Uhr)"
+cat >/etc/systemd/system/bilderrahmen-update.service <<'EOF'
+[Unit]
+Description=Bilderrahmen aktualisieren
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/bilderrahmen-update
+EOF
+cat >/etc/systemd/system/bilderrahmen-update.timer <<'EOF'
+[Unit]
+Description=Bilderrahmen jede Nacht aktualisieren
+
+[Timer]
+OnCalendar=*-*-* 03:00
+RandomizedDelaySec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
 systemctl daemon-reload
 systemctl disable getty@tty1.service >/dev/null 2>&1 || true
 systemctl enable bilderrahmen-kiosk.service bilderrahmen-power.service
+systemctl enable --now bilderrahmen-update.timer
 systemctl set-default graphical.target
 
 echo "==> Kein Bildschirmschoner auf der Konsole"
@@ -189,4 +231,5 @@ echo
 echo "Fertig. Neustart mit: sudo reboot"
 echo "Logs ansehen:       journalctl -u bilderrahmen-kiosk -f"
 echo "Nachtruhe-Log:      journalctl -u bilderrahmen-power -f"
+echo "Update von Hand:    sudo bilderrahmen-update      (Log: journalctl -u bilderrahmen-update)"
 echo "Bildschirm testen:  sudo -u $KIOSK_USER XDG_RUNTIME_DIR=/run/user/$KIOSK_UID bilderrahmen-power off   (bzw. on)"

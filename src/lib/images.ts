@@ -4,9 +4,11 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { db, DIRS, touchFrames, type ImageRow } from './db';
+import { probeVideo, queueVideo } from './video';
 
 const MAX_EDGE = Number(process.env.DISPLAY_MAX_EDGE || 1920);
 const THUMB_EDGE = 480;
+const MAX_VIDEO_BYTES = Number(process.env.MAX_VIDEO_MB || 300) * 1024 * 1024;
 
 sharp.cache(false); // im kleinen LXC lieber RAM sparen
 
@@ -16,9 +18,17 @@ export function displayName(img: Pick<ImageRow, 'id' | 'rev'>) {
   return `${img.id}_${img.rev}.webp`;
 }
 
+export function mediaUrl(img: ImageRow) {
+  return img.kind === 'video'
+    ? `/api/files/display/${img.id}_${img.rev}.mp4`
+    : `/api/files/display/${displayName(img)}`;
+}
+
 export function publicImage(img: ImageRow) {
   return {
     id: img.id,
+    kind: img.kind,
+    status: img.status,
     albumId: img.album_id,
     caption: img.caption,
     active: !!img.active,
@@ -26,8 +36,9 @@ export function publicImage(img: ImageRow) {
     createdAt: img.created_at,
     width: img.width,
     height: img.height,
+    duration: img.duration,
     thumb: `/api/files/thumbs/${displayName(img)}`,
-    display: `/api/files/display/${displayName(img)}`,
+    display: img.kind === 'video' ? mediaUrl(img) : `/api/files/display/${displayName(img)}`,
   };
 }
 
@@ -54,9 +65,18 @@ async function renderDerivatives(original: string, id: string, rev: number, rota
   return { width: display.width, height: display.height };
 }
 
+export async function makeThumb(source: string | Buffer, id: string, rev: number) {
+  await sharp(source, { failOn: 'none' })
+    .rotate()
+    .resize(THUMB_EDGE, THUMB_EDGE, { fit: 'inside' })
+    .webp({ quality: 70 })
+    .toFile(path.join(DIRS.thumbs, `${id}_${rev}.webp`));
+}
+
 async function removeDerivatives(id: string, rev: number) {
   await Promise.allSettled([
     fs.unlink(path.join(DIRS.display, `${id}_${rev}.webp`)),
+    fs.unlink(path.join(DIRS.display, `${id}_${rev}.mp4`)),
     fs.unlink(path.join(DIRS.thumbs, `${id}_${rev}.webp`)),
   ]);
 }
@@ -69,6 +89,33 @@ async function readTakenAt(buf: Buffer): Promise<number | null> {
   } catch {
     return null;
   }
+}
+
+const VIDEO_EXT = /\.(mp4|m4v|mov|3gp|webm|mkv|avi)$/i;
+
+function isVideo(file: File) {
+  return file.type.startsWith('video/') || VIDEO_EXT.test(file.name || '');
+}
+
+async function addVideo(file: File, buf: Buffer, hash: string, albumId: number | null) {
+  if (buf.length > MAX_VIDEO_BYTES) throw new Error(`Video zu groß (max. ${MAX_VIDEO_BYTES / 1024 / 1024} MB)`);
+  const id = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+  const ext = (path.extname(file.name || '').slice(1) || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const original = path.join(DIRS.originals, `${id}.${ext}`);
+  await fs.writeFile(original, buf);
+
+  const probe = await probeVideo(original).catch(() => null);
+  if (!probe) {
+    await fs.unlink(original).catch(() => {});
+    throw new Error('Video nicht lesbar');
+  }
+  db()
+    .prepare(
+      `INSERT INTO images (id, album_id, ext, width, height, taken_at, created_at, hash, kind, status, duration)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'video', 'processing', ?)`
+    )
+    .run(id, albumId, ext, probe.width, probe.height, probe.createdAt, Date.now(), hash, probe.duration);
+  queueVideo(id);
 }
 
 export async function addImages(files: File[], albumId: number | null): Promise<UploadResult> {
@@ -86,6 +133,12 @@ export async function addImages(files: File[], albumId: number | null): Promise<
       const hash = crypto.createHash('sha1').update(buf).digest('hex');
       if (byHash.get(hash)) {
         result.duplicates++;
+        continue;
+      }
+
+      if (isVideo(file)) {
+        await addVideo(file, buf, hash, albumId);
+        result.added++;
         continue;
       }
 
@@ -112,7 +165,7 @@ export async function addImages(files: File[], albumId: number | null): Promise<
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       const heic = /heif|heic/i.test(msg) || /heic|heif/i.test(file.name || '');
-      result.failed.push(`${file.name || 'Bild'}: ${heic ? 'HEIC wird nicht unterstützt – bitte als JPG teilen' : msg}`);
+      result.failed.push(`${file.name || 'Datei'}: ${heic ? 'HEIC wird nicht unterstützt – bitte als JPG teilen' : msg}`);
     }
   }
   if (result.added) touchFrames();
@@ -125,7 +178,7 @@ export function getImage(id: string) {
 
 export async function rotateImage(id: string, delta: 90 | -90) {
   const img = getImage(id);
-  if (!img) return null;
+  if (!img || img.kind !== 'image') return img ?? null;
   const rotation = (((img.rotation + delta) % 360) + 360) % 360;
   const rev = img.rev + 1;
   const { width, height } = await renderDerivatives(

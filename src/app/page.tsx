@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import RegisterSW from './RegisterSW';
-import { fmtDate, type Album, type Img } from '@/lib/types';
+import { fmtDate, fmtDuration, type Album, type Img } from '@/lib/types';
 
 type Filter = 'all' | 'none' | number;
 
@@ -40,6 +40,14 @@ export default function AdminPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Solange Videos verarbeitet werden, regelmäßig nachsehen
+  const processing = images.some((i) => i.status === 'processing');
+  useEffect(() => {
+    if (!processing) return;
+    const t = setInterval(load, 5000);
+    return () => clearInterval(t);
+  }, [processing, load]);
 
   // Rückmeldung nach dem Teilen aus der Galerie (/share-target leitet hierher um)
   useEffect(() => {
@@ -146,8 +154,15 @@ export default function AdminPage() {
         <main className="grid">
           {images.map((img) => (
             <button key={img.id} className={`tile${img.active ? '' : ' off'}`} onClick={() => setSelected(img)}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={img.thumb} alt={img.caption ?? ''} loading="lazy" decoding="async" />
+              {img.status === 'ready' ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={img.thumb} alt={img.caption ?? ''} loading="lazy" decoding="async" />
+              ) : (
+                <span className="tile-wait">{img.status === 'processing' ? 'Video wird\nvorbereitet …' : 'Video\nfehlerhaft'}</span>
+              )}
+              {img.kind === 'video' && img.status === 'ready' && (
+                <span className="badge right">▶ {fmtDuration(img.duration)}</span>
+              )}
               {!img.active && <span className="badge">aus</span>}
             </button>
           ))}
@@ -157,7 +172,7 @@ export default function AdminPage() {
       <input
         ref={fileInput}
         type="file"
-        accept="image/*"
+        accept="image/*,video/*"
         multiple
         hidden
         onChange={(e) => upload(e.target.files)}
@@ -223,12 +238,23 @@ function ImageSheet(props: {
       <div className="backdrop" onClick={props.onClose} />
       <section className="sheet" role="dialog" aria-label="Bild bearbeiten">
         <div className="grip" />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="preview" src={img.display} alt="" />
+        {img.kind === 'video' ? (
+          img.status === 'ready' ? (
+            <video className="preview" src={img.display} poster={img.thumb} controls muted playsInline />
+          ) : (
+            <div className="preview tile-wait" style={{ height: 200 }}>
+              {img.status === 'processing' ? 'Video wird vorbereitet …' : 'Video konnte nicht umgewandelt werden'}
+            </div>
+          )
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img className="preview" src={img.display} alt="" />
+        )}
         <div className="meta">
           {img.takenAt ? `Aufgenommen am ${fmtDate(img.takenAt)}` : `Hinzugefügt am ${fmtDate(img.createdAt)}`}
           {' · '}
           {img.width}×{img.height}
+          {img.kind === 'video' && ` · Video ${fmtDuration(img.duration)}`}
         </div>
 
         <div className="switch">
@@ -265,14 +291,16 @@ function ImageSheet(props: {
           </select>
         </label>
 
-        <div className="row" style={{ marginBottom: 10 }}>
-          <button className="btn" disabled={busy} onClick={() => run({ rotate: -90 })}>
-            ⟲ Links drehen
-          </button>
-          <button className="btn" disabled={busy} onClick={() => run({ rotate: 90 })}>
-            Rechts drehen ⟳
-          </button>
-        </div>
+        {img.kind === 'image' && (
+          <div className="row" style={{ marginBottom: 10 }}>
+            <button className="btn" disabled={busy} onClick={() => run({ rotate: -90 })}>
+              ⟲ Links drehen
+            </button>
+            <button className="btn" disabled={busy} onClick={() => run({ rotate: 90 })}>
+              Rechts drehen ⟳
+            </button>
+          </div>
+        )}
         <div className="row">
           <button className="btn danger" disabled={busy} onClick={props.onDelete}>
             Löschen

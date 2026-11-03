@@ -11,9 +11,10 @@ Raspberry Pis zeigen sie auf beliebig vielen Bildschirmen als Diashow an.
 ## Wie es funktioniert
 
 ```
-Handy ──Upload/Teilen──▶ Server (LXC) ──▶ Original + Anzeigeversion (WebP, max. 1920 px) + Vorschau
+Handy ──Upload/Teilen──▶ Server (LXC) ──▶ Original + Anzeigeversion (WebP 1920 px / MP4 720p) + Vorschau
+IP-Symcon ──Anwesenheit/Hinweise/Werte──▶ Server
                               │
-                              └──Playlist (alle 60 s)──▶ Pi: lädt Bild, dekodiert vor, blendet über
+                              └──Playlist + Live-Ereignisse──▶ Pi: lädt vor, blendet über
 ```
 
 Der Server rechnet jedes Bild beim Upload auf Bildschirmgröße herunter, dreht es nach EXIF
@@ -55,25 +56,87 @@ Hinweise:
 2. In den Einstellungen der Verwaltung einen Bildschirm anlegen und die Adresse kopieren.
 3. Auf dem Pi:
    ```bash
-   scp pi/setup.sh pi@<pi>:~
-   ssh pi@<pi>
-   sudo ./setup.sh https://bilderrahmen.christian-hagedorn.de/frame/1        # Querformat
-   sudo ./setup.sh https://bilderrahmen.christian-hagedorn.de/frame/2 90     # Hochformat
+   curl -fsSL https://raw.githubusercontent.com/Hagi0815/bilderrahmen/main/pi/setup.sh -o /tmp/setup.sh
+   sudo bash /tmp/setup.sh https://bilderrahmen.christian-hagedorn.de/frame/1        # Querformat
+   sudo bash /tmp/setup.sh https://bilderrahmen.christian-hagedorn.de/frame/2 90     # Hochformat
    sudo reboot
    ```
 
-Der Rahmen holt sich jede Minute die Playlist. Neu hinzugefügte Bilder kommen als Nächstes dran,
-gelöschte oder ausgeblendete verschwinden sofort. Fällt der Server aus, läuft die Diashow mit den
-gecachten Bildern weiter. Alle 12 Stunden lädt sich die Seite selbst neu (gegen Speicherlecks im Dauerbetrieb).
+Neue Bilder, Einstellungen und Hinweise kommen sofort am Rahmen an (Server-Sent Events).
+Fällt der Server aus, läuft die Diashow mit den gecachten Bildern weiter.
 
-### Bildschirm per IP-Symcon schalten (optional)
+Auf dem Pi laufen drei Dienste:
 
-Die Nachtruhe in den Einstellungen zeigt nur Schwarz. Um den Fernseher/Monitor wirklich auszuschalten,
-kann IP-Symcon per SSH HDMI-CEC-Befehle schicken (nicht jeder Monitor kann CEC):
+| Dienst | Aufgabe | Log |
+|---|---|---|
+| `bilderrahmen-kiosk` | cage + Chromium mit der Rahmen-Seite | `journalctl -u bilderrahmen-kiosk -f` |
+| `bilderrahmen-power` | Bildschirm aus in Nachtruhe / bei Abwesenheit (alle 10 s geprüft) | `journalctl -u bilderrahmen-power -f` |
+| `bilderrahmen-update.timer` | jede Nacht 03–04 Uhr: Einrichtung aus GitHub + Systempakete | `journalctl -u bilderrahmen-update` |
 
-```bash
-ssh pi@<pi> "echo 'standby 0' | cec-client -s -d 1"   # aus
-ssh pi@<pi> "echo 'on 0' | cec-client -s -d 1"        # an
+Einstellungen des Pi stehen in `/etc/bilderrahmen.conf` (URL, Drehung, `CEC=auto|nein`,
+`SYSTEM_UPGRADE=ja|nein`). Update von Hand: `sudo bilderrahmen-update` (`--force` erzwingt Neueinrichtung).
+
+### Updates
+
+- **Server:** `bash /opt/bilderrahmen/scripts/update.sh` im LXC. Alle Rahmen bemerken die neue Version
+  und laden sich innerhalb weniger Sekunden selbst neu – auf den Pis ist dafür nichts zu tun.
+- **Pi-Einrichtung** (Kiosk, Nachtruhe-Dienst): aktualisiert sich nachts selbst.
+
+## Inhalte
+
+- **Hochformat-Paare:** Auf Querformat-Bildschirmen werden zwei Hochformat-Fotos nebeneinander gezeigt.
+- **„Heute vor X Jahren“:** Gibt es Fotos vom heutigen Kalendertag aus früheren Jahren, ist jedes 3. Bild
+  eine solche Erinnerung (braucht das Aufnahmedatum aus EXIF).
+- **Videos:** werden beim Upload im Hintergrund auf 720p H.264 ohne Ton umgerechnet (max. 60 s, `MAX_VIDEO_SEC`)
+  und am Rahmen einmal komplett abgespielt. Braucht `ffmpeg` im Server-LXC (installieren die Skripte).
+- **Info-Leiste:** Uhr, Datum und beliebige Werte aus IP-Symcon unten rechts.
+
+Alles ist pro Bildschirm in den Einstellungen schaltbar.
+
+## IP-Symcon
+
+IP-Symcon spricht den Server am besten **direkt im LAN** an (`http://192.168.178.185:3000`), nicht über Caddy.
+Optional schützt `IPS_TOKEN=...` in `/opt/bilderrahmen/.env` die Steuer-API; dann
+`Authorization: Bearer <token>` oder `?token=<token>` mitschicken.
+
+| Methode | Pfad | Daten |
+|---|---|---|
+| POST | `/api/ips/presence` | `{"present": true/false}` – Rahmen mit „Bei Abwesenheit ausschalten“ gehen aus/an |
+| POST | `/api/ips/notify` | `{"text", "title"?, "icon"?, "seconds"? (15), "image"? (URL Kamerabild), "frames"? ([1,2])}` |
+| DELETE | `/api/ips/notify` | alle Hinweise sofort ausblenden |
+| POST | `/api/ips/info` | `{"values": [{"key","label","value","unit"?}]}` – leerer `value` entfernt einen Wert |
+| GET | `/api/ips/status` | Anwesenheit, Info-Werte, welche Rahmen online sind |
+
+Beispiel-Skript für IP-Symcon:
+
+```php
+<?php
+const BR = 'http://192.168.178.185:3000';
+const BR_TOKEN = '';   // leer lassen, wenn IPS_TOKEN nicht gesetzt ist
+
+function br_post(string $path, array $data, string $method = 'POST') {
+    $ctx = stream_context_create(['http' => [
+        'method'  => $method,
+        'header'  => "Content-Type: application/json\r\n" . (BR_TOKEN ? 'Authorization: Bearer ' . BR_TOKEN . "\r\n" : ''),
+        'content' => json_encode($data),
+        'timeout' => 5,
+    ]]);
+    return @file_get_contents(BR . $path, false, $ctx);
+}
+
+// Anwesenheit (z. B. als Ereignis auf die Anwesenheitsvariable)
+br_post('/api/ips/presence', ['present' => GetValueBoolean(12345)]);
+
+// Klingel mit Kamerabild von go2rtc
+br_post('/api/ips/notify', [
+    'title' => 'Haustür', 'text' => 'Es hat geklingelt', 'icon' => '🔔', 'seconds' => 60,
+    'image' => 'http://192.168.178.XX:1984/api/frame.jpeg?src=haustuer',
+]);
+
+// Werte für die Info-Leiste (z. B. zyklisch alle 5 Minuten)
+br_post('/api/ips/info', ['values' => [
+    ['key' => 'aussen', 'label' => 'Außen', 'value' => number_format(GetValueFloat(23456), 1, ',', ''), 'unit' => '°C'],
+]]);
 ```
 
 ## Lokal entwickeln
@@ -94,5 +157,7 @@ npm run dev
 | PATCH/DELETE | `/api/albums/<id>` | umbenennen / löschen (Bilder bleiben) |
 | GET/POST | `/api/frames` | Bildschirme |
 | PATCH/DELETE | `/api/frames/<id>` | Einstellungen |
-| GET | `/api/frames/<id>/playlist` | was der Pi anzeigt |
+| GET | `/api/frames/<id>/playlist` | was der Rahmen anzeigt (inkl. Info, Hinweise, Version) |
+| GET | `/api/frames/<id>/events` | Live-Ereignisse (SSE) |
+| GET | `/api/frames/<id>/state` | Nachtruhe + Abwesenheit für den Pi-Dienst |
 | POST | `/share-target` | Ziel des Android-Teilen-Menüs |

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Schaltet den Bildschirm des Bilderrahmens während der Nachtruhe aus.
+"""Schaltet den Bildschirm des Bilderrahmens in der Nachtruhe und bei Abwesenheit aus.
 
-Liest einmal pro Minute die Einstellungen des Rahmens vom Server
-(Nachtruhe ab/bis) und schaltet den Bildschirm nur bei einem Wechsel um.
+Fragt alle 10 Sekunden den Zustand des Rahmens beim Server ab
+(Nachtruhe ab/bis, Abwesenheit aus IP-Symcon) und schaltet nur bei einem Wechsel um.
 
 Methoden (in dieser Reihenfolge, die erste funktionierende gewinnt):
   1. wlopm      – HDMI-Signal aus (Monitor geht in Standby), Ausgabe bleibt bestehen
@@ -96,9 +96,14 @@ def is_night(frame, now=None):
     return s <= n < e if s < e else (n >= s or n < e)
 
 
-def playlist_url(frame_url):
+def state_url(frame_url):
     base, _, fid = frame_url.rstrip("/").rpartition("/frame/")
-    return f"{base}/api/frames/{fid}/playlist"
+    return f"{base}/api/frames/{fid}/state"
+
+
+def screen_wanted(state):
+    """Bildschirm an, außer in der Nachtruhe oder bei Abwesenheit (IP-Symcon)."""
+    return not is_night(state) and not state.get("away", False)
 
 
 def find_wayland():
@@ -123,24 +128,29 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("on", "off"):
         sys.exit(0 if set_screen(sys.argv[1] == "on", use_cec) else 1)
 
-    url = playlist_url(conf["URL"])
+    url = state_url(conf["URL"])
     current = None  # unbekannt -> beim ersten Durchlauf immer schalten
-    frame = None
+    state = None
+    failures = 0
     log(f"Überwache {url}")
 
     while True:
         try:
-            with urllib.request.urlopen(url, timeout=15) as r:
-                frame = json.load(r)["frame"]
+            with urllib.request.urlopen(url, timeout=10) as r:
+                state = json.load(r)
+            failures = 0
         except Exception as e:  # Server weg: letzte bekannte Einstellungen weiter nutzen
-            log(f"Playlist nicht erreichbar: {e}")
+            failures += 1
+            if failures in (1, 30) or failures % 360 == 0:
+                log(f"Server nicht erreichbar: {e}")
 
-        if frame is not None:
-            want_on = not is_night(frame)
+        if state is not None:
+            want_on = screen_wanted(state)
             if want_on != current:
                 set_screen(want_on, use_cec)
                 current = want_on
-        time.sleep(60)
+        # Alle 10 s: wer heimkommt, soll nicht lange auf das Bild warten
+        time.sleep(10)
 
 
 if __name__ == "__main__":

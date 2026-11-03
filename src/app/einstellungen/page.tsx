@@ -110,6 +110,23 @@ export default function SettingsPage() {
   );
 }
 
+function Toggle(props: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="switch">
+      <span>
+        {props.label}
+        {props.hint && (
+          <>
+            <br />
+            <span className="hint">{props.hint}</span>
+          </>
+        )}
+      </span>
+      <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} />
+    </label>
+  );
+}
+
 function FrameCard(props: { frame: Frame; albums: Album[]; origin: string; onChange: () => void }) {
   const [f, setF] = useState(props.frame);
   const [saving, setSaving] = useState(false);
@@ -177,10 +194,26 @@ function FrameCard(props: { frame: Frame; albums: Album[]; origin: string; onCha
         </select>
       </label>
 
-      <div className="switch">
-        <span>Bildunterschrift & Datum zeigen</span>
-        <input type="checkbox" checked={f.showCaption} onChange={(e) => set('showCaption', e.target.checked)} />
-      </div>
+      <Toggle label="Bildunterschrift & Datum zeigen" checked={f.showCaption} onChange={(v) => set('showCaption', v)} />
+      <Toggle
+        label="Info-Leiste (Uhr & Werte aus IP-Symcon)"
+        checked={f.showInfo}
+        onChange={(v) => set('showInfo', v)}
+      />
+      <Toggle label="„Heute vor X Jahren“ einstreuen" checked={f.memories} onChange={(v) => set('memories', v)} />
+      <Toggle
+        label="Hochformat-Bilder paarweise zeigen"
+        hint="nur auf Querformat-Bildschirmen"
+        checked={f.pairPortraits}
+        onChange={(v) => set('pairPortraits', v)}
+      />
+      <Toggle label="Videos abspielen" checked={f.showVideos} onChange={(v) => set('showVideos', v)} />
+      <Toggle
+        label="Bei Abwesenheit ausschalten"
+        hint="Anwesenheit kommt aus IP-Symcon"
+        checked={f.followPresence}
+        onChange={(v) => set('followPresence', v)}
+      />
 
       <div className="row">
         <label className="field">
@@ -203,10 +236,7 @@ function FrameCard(props: { frame: Frame; albums: Album[]; origin: string; onCha
         </label>
       </div>
 
-      <div className="switch">
-        <span>Alle Alben zeigen</span>
-        <input type="checkbox" checked={f.allAlbums} onChange={(e) => set('allAlbums', e.target.checked)} />
-      </div>
+      <Toggle label="Alle Alben zeigen" checked={f.allAlbums} onChange={(v) => set('allAlbums', v)} />
       {!f.allAlbums && (
         <div className="checks" style={{ marginBottom: 14 }}>
           {props.albums.length === 0 && <span className="hint">Lege zuerst ein Album an.</span>}

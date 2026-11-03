@@ -1,6 +1,9 @@
 // Typen für die Client-Seite (spiegeln die API-Antworten)
 export type Img = {
   id: string;
+  kind: 'image' | 'video';
+  status: 'ready' | 'processing' | 'failed';
+  duration: number | null;
   albumId: number | null;
   caption: string | null;
   active: boolean;
@@ -25,10 +28,51 @@ export type Frame = {
   nightEnd: string | null;
   allAlbums: boolean;
   albumIds: number[];
+  followPresence: boolean;
+  showInfo: boolean;
+  memories: boolean;
+  pairPortraits: boolean;
+  showVideos: boolean;
   version: string;
 };
 
-export type PlaylistItem = { id: string; url: string; caption: string | null; takenAt: number };
+export type PlaylistItem = {
+  id: string;
+  kind: 'image' | 'video';
+  url: string;
+  caption: string | null;
+  takenAt: number;
+  hasDate: boolean;
+  width: number;
+  height: number;
+  duration: number | null;
+};
+
+export type InfoValue = { key: string; label: string; value: string; unit?: string | null };
+
+export type Notification = {
+  id: string;
+  title: string | null;
+  text: string;
+  icon: string | null;
+  image: string | null;
+  until: number;
+  frames: number[] | null;
+};
+
+export type FrameState = { nightStart: string | null; nightEnd: string | null; away: boolean };
+
+export type FramePayload = {
+  appVersion: string;
+  frame: Frame;
+  state: FrameState;
+  info: InfoValue[];
+  notifications: Notification[];
+  images: PlaylistItem[];
+};
+
+export const fmtDuration = (s: number | null) =>
+  s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '';
 
 export const fmtDate = (ms: number | null) =>
   ms ? new Date(ms).toLocaleDateString('de-DE', { day: 'numeric', month: 'long', year: 'numeric' }) : '';

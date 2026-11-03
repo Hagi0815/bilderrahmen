@@ -5,7 +5,7 @@ set -euo pipefail
 REPO="${1:?Bitte Git-Repo-URL angeben}"
 
 apt-get update
-apt-get install -y curl git ca-certificates sudo
+apt-get install -y curl git ca-certificates sudo ffmpeg
 if ! command -v node >/dev/null || [[ "$(node -v | cut -c2- | cut -d. -f1)" -lt 20 ]]; then
   curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
   apt-get install -y nodejs

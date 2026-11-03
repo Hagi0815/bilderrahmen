@@ -1,9 +1,29 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { db, type FrameRow, type ImageRow } from './db';
-import { displayName } from './images';
+import { mediaUrl } from './images';
 import { hhmm } from './http';
+import { activeNotifications, getInfo, isPresent } from './ips';
+
+// Ändert sich bei jedem "npm run build" -> Rahmen laden sich nach einem Update selbst neu
+let buildId: string | null = null;
+export function appVersion() {
+  if (buildId === null) {
+    try {
+      buildId = fs.readFileSync(path.join(process.cwd(), '.next', 'BUILD_ID'), 'utf8').trim();
+    } catch {
+      buildId = 'dev';
+    }
+  }
+  return buildId;
+}
 
 export function getFrame(id: number) {
   return db().prepare('SELECT * FROM frames WHERE id = ?').get(id) as FrameRow | undefined;
+}
+
+export function seen(id: number) {
+  db().prepare('UPDATE frames SET last_seen = ? WHERE id = ?').run(Date.now(), id);
 }
 
 export function frameAlbumIds(id: number) {
@@ -24,7 +44,21 @@ export function publicFrame(f: FrameRow) {
     nightEnd: f.night_end,
     allAlbums: !!f.all_albums,
     albumIds: frameAlbumIds(f.id),
+    followPresence: !!f.follow_presence,
+    showInfo: !!f.show_info,
+    memories: !!f.memories,
+    pairPortraits: !!f.pair_portraits,
+    showVideos: !!f.show_videos,
     version: String(f.updated_at),
+  };
+}
+
+/** Was der Pi-Dienst zum Ein-/Ausschalten braucht (wird alle paar Sekunden abgefragt). */
+export function frameState(f: FrameRow) {
+  return {
+    nightStart: f.night_start,
+    nightEnd: f.night_end,
+    away: !!f.follow_presence && !isPresent(),
   };
 }
 
@@ -33,12 +67,13 @@ export function listFrames() {
 }
 
 export function playlist(f: FrameRow) {
+  const videoFilter = f.show_videos ? '' : "AND i.kind = 'image'";
   const rows = f.all_albums
-    ? (db().prepare('SELECT * FROM images WHERE active = 1').all() as ImageRow[])
+    ? (db().prepare(`SELECT * FROM images i WHERE i.active = 1 AND i.status = 'ready' ${videoFilter}`).all() as ImageRow[])
     : (db()
         .prepare(
           `SELECT i.* FROM images i JOIN frame_albums fa ON fa.album_id = i.album_id
-           WHERE fa.frame_id = ? AND i.active = 1`
+           WHERE fa.frame_id = ? AND i.active = 1 AND i.status = 'ready' ${videoFilter}`
         )
         .all(f.id) as ImageRow[]);
 
@@ -47,10 +82,26 @@ export function playlist(f: FrameRow) {
 
   return rows.map((r) => ({
     id: r.id,
-    url: `/api/files/display/${displayName(r)}`,
+    kind: r.kind,
+    url: mediaUrl(r),
     caption: r.caption,
     takenAt: when(r),
+    hasDate: r.taken_at !== null,
+    width: r.width,
+    height: r.height,
+    duration: r.duration,
   }));
+}
+
+export function fullPayload(f: FrameRow) {
+  return {
+    appVersion: appVersion(),
+    frame: publicFrame(f),
+    state: frameState(f),
+    info: getInfo(),
+    notifications: activeNotifications(f.id),
+    images: playlist(f),
+  };
 }
 
 type FrameInput = Partial<{
@@ -63,7 +114,15 @@ type FrameInput = Partial<{
   nightEnd: string | null;
   allAlbums: boolean;
   albumIds: number[];
+  followPresence: boolean;
+  showInfo: boolean;
+  memories: boolean;
+  pairPortraits: boolean;
+  showVideos: boolean;
 }>;
+
+const flag = (v: boolean | undefined, cur: number | undefined, def: number) =>
+  v === undefined ? cur ?? def : v ? 1 : 0;
 
 export function saveFrame(id: number | null, input: FrameInput) {
   const cur = id ? getFrame(id) : undefined;
@@ -76,30 +135,29 @@ export function saveFrame(id: number | null, input: FrameInput) {
       ? input.orderMode
       : cur?.order_mode ?? 'shuffle',
     fit: ['contain', 'cover'].includes(input.fit as string) ? input.fit : cur?.fit ?? 'contain',
-    show_caption: input.showCaption === undefined ? cur?.show_caption ?? 1 : input.showCaption ? 1 : 0,
+    show_caption: flag(input.showCaption, cur?.show_caption, 1),
     night_start: 'nightStart' in input ? hhmm(input.nightStart) : cur?.night_start ?? null,
     night_end: 'nightEnd' in input ? hhmm(input.nightEnd) : cur?.night_end ?? null,
-    all_albums: input.allAlbums === undefined ? cur?.all_albums ?? 1 : input.allAlbums ? 1 : 0,
+    all_albums: flag(input.allAlbums, cur?.all_albums, 1),
+    follow_presence: flag(input.followPresence, cur?.follow_presence, 0),
+    show_info: flag(input.showInfo, cur?.show_info, 0),
+    memories: flag(input.memories, cur?.memories, 1),
+    pair_portraits: flag(input.pairPortraits, cur?.pair_portraits, 1),
+    show_videos: flag(input.showVideos, cur?.show_videos, 1),
     updated_at: Date.now(),
   };
 
+  const cols = Object.keys(v);
   const tx = db().transaction(() => {
     let frameId = id;
     if (frameId) {
       db()
-        .prepare(
-          `UPDATE frames SET name=@name, interval_sec=@interval_sec, order_mode=@order_mode, fit=@fit,
-           show_caption=@show_caption, night_start=@night_start, night_end=@night_end,
-           all_albums=@all_albums, updated_at=@updated_at WHERE id=@id`
-        )
+        .prepare(`UPDATE frames SET ${cols.map((c) => `${c}=@${c}`).join(', ')} WHERE id=@id`)
         .run({ ...v, id: frameId });
     } else {
       frameId = Number(
         db()
-          .prepare(
-            `INSERT INTO frames (name, interval_sec, order_mode, fit, show_caption, night_start, night_end, all_albums, updated_at)
-             VALUES (@name, @interval_sec, @order_mode, @fit, @show_caption, @night_start, @night_end, @all_albums, @updated_at)`
-          )
+          .prepare(`INSERT INTO frames (${cols.join(', ')}) VALUES (${cols.map((c) => '@' + c).join(', ')})`)
           .run(v).lastInsertRowid
       );
     }
