@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -70,22 +71,70 @@ export function activeNotifications(frameId?: number) {
   return frameId ? list.filter((n) => !n.frames || n.frames.includes(frameId)) : list;
 }
 
-async function fetchSnapshot(url: string, id: string) {
-  // Kamerabild einmal vom Server holen (z. B. go2rtc im LAN) und selbst ausliefern,
-  // weil die Rahmen-Seite per HTTPS läuft und http-Bilder blockiert würden.
+// Kamerabilder werden auf dem Server gespeichert und selbst ausgeliefert,
+// weil die Rahmen-Seite per HTTPS läuft und http-Bilder der Kamera blockiert würden.
+async function storeSnapshot(buf: Buffer, id: string) {
+  const sharp = (await import('sharp')).default;
+  await sharp(buf).rotate().resize(1280, 720, { fit: 'inside' }).webp({ quality: 75 }).toFile(path.join(DIRS.notify, `${id}.webp`));
+  return `/api/notify-image/${id}.webp`;
+}
+
+/** Bild per HTTP holen (Basic-Auth als http://user:pass@host/... möglich). */
+async function fetchSnapshot(url: string) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 5000);
   try {
-    const res = await fetch(url, { signal: ctrl.signal });
-    if (!res.ok) return null;
-    const buf = Buffer.from(await res.arrayBuffer());
-    const sharp = (await import('sharp')).default;
-    await sharp(buf).rotate().resize(1280, 720, { fit: 'inside' }).webp({ quality: 75 }).toFile(path.join(DIRS.notify, `${id}.webp`));
-    return `/api/notify-image/${id}.webp`;
+    const u = new URL(url);
+    const headers: Record<string, string> = {};
+    if (u.username) {
+      headers.Authorization =
+        'Basic ' + Buffer.from(`${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`).toString('base64');
+      u.username = '';
+      u.password = '';
+    }
+    const res = await fetch(u, { signal: ctrl.signal, headers });
+    return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
   } catch {
     return null;
   } finally {
     clearTimeout(t);
+  }
+}
+
+/** Ein Einzelbild aus einem RTSP-Stream abgreifen (braucht ffmpeg). */
+function grabRtsp(url: string) {
+  return new Promise<Buffer | null>((resolve) => {
+    const p = spawn(
+      'ffmpeg',
+      ['-hide_banner', '-loglevel', 'error', '-rtsp_transport', 'tcp', '-i', url, '-frames:v', '1', '-q:v', '3', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'],
+      { stdio: ['ignore', 'pipe', 'ignore'] }
+    );
+    const chunks: Buffer[] = [];
+    const t = setTimeout(() => p.kill('SIGKILL'), 10_000);
+    p.stdout.on('data', (d) => chunks.push(d));
+    p.on('error', () => resolve(null));
+    p.on('close', (code) => {
+      clearTimeout(t);
+      resolve(code === 0 && chunks.length ? Buffer.concat(chunks) : null);
+    });
+  });
+}
+
+async function snapshotFrom(body: Record<string, unknown>, id: string) {
+  let buf: Buffer | null = null;
+  if (typeof body.imageData === 'string' && body.imageData.length > 100) {
+    // von IP-Symcon mitgeschickt (base64, optional als data:-URL)
+    buf = Buffer.from(body.imageData.replace(/^data:[^,]*,/, ''), 'base64');
+  } else if (typeof body.rtsp === 'string' && /^rtsps?:\/\//.test(body.rtsp)) {
+    buf = await grabRtsp(body.rtsp);
+  } else if (typeof body.image === 'string' && /^https?:\/\//.test(body.image)) {
+    buf = await fetchSnapshot(body.image);
+  }
+  if (!buf) return null;
+  try {
+    return await storeSnapshot(buf, id);
+  } catch {
+    return null;
   }
 }
 
@@ -96,10 +145,7 @@ export async function addNotification(body: Record<string, unknown>) {
   const seconds = Math.min(600, Math.max(3, Number(body.seconds) || 15));
   const frames = Array.isArray(body.frames) ? body.frames.map(Number).filter((n) => Number.isInteger(n)) : null;
 
-  let image: string | null = null;
-  if (typeof body.image === 'string' && /^https?:\/\//.test(body.image)) {
-    image = await fetchSnapshot(body.image, id);
-  }
+  const image = await snapshotFrom(body, id);
 
   const n: Notification = {
     id,

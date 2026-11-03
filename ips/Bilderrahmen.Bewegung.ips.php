@@ -4,41 +4,54 @@
  *
  * Einrichtung:
  *   1. Neues Skript in IP-Symcon anlegen, diesen Inhalt einfügen.
- *   2. Unten bei $KAMERAS die Bewegungs-Variable(n) und den go2rtc-Stream eintragen.
- *   3. Skript einmal von Hand ausführen -> legt die Ereignisse selbst an.
+ *   2. Unten bei $KAMERAS die Bewegungs-Variable(n) und die Kamera eintragen.
+ *   3. Skript einmal von Hand ausführen -> legt die Ereignisse an und schickt ein Testbild.
  *
- * Das Bild holt der Bilderrahmen-Server einmalig von go2rtc (Snapshot) und zeigt es
- * als Hinweis oben auf allen (oder ausgewählten) Rahmen an.
+ * Zwei Wege zum Bild (pro Kamera wählbar):
+ *   'snapshot' : IP-Symcon holt das Standbild selbst von der Kamera (Basic- und Digest-Login,
+ *                z. B. Hikvision) und schickt es an den Bilderrahmen.   <- empfohlen, schnell
+ *   'rtsp'     : Der Bilderrahmen-Server greift ein Einzelbild aus dem RTSP-Stream ab (ffmpeg).
+ *                Für Kameras ohne Standbild-Adresse. Dauert 1–3 Sekunden.
  */
 
 // ---------------------------------------------------------------------------
 // Einstellungen
 // ---------------------------------------------------------------------------
-const BR_URL     = 'http://192.168.178.185:3000';   // Bilderrahmen-Server direkt im LAN
-const BR_TOKEN   = '';                               // nur nötig, wenn IPS_TOKEN gesetzt ist
-const GO2RTC_URL = 'http://192.168.178.XX:1984';    // go2rtc-Adresse
+const BR_URL   = 'http://192.168.178.185:3000';   // Bilderrahmen-Server direkt im LAN
+const BR_TOKEN = '';                               // nur nötig, wenn IPS_TOKEN gesetzt ist
 
 // Bewegungs-Variable => Kamera
-//   stream   : Name des Streams in go2rtc
-//   titel    : Überschrift im Hinweis
-//   text     : Text im Hinweis
+//   art      : 'snapshot' oder 'rtsp'
+//   url      : snapshot: Standbild-Adresse, rtsp: Stream-Adresse (siehe Beispiele)
+//   benutzer / passwort : Login der Kamera (bei rtsp stattdessen in die URL schreiben)
+//   titel, text : Inhalt des Hinweises
 //   sekunden : wie lange das Bild stehen bleibt
 //   pause    : so lange nach einer Anzeige keine neue (Sekunden), gegen Dauerfeuer
 //   rahmen   : optional nur bestimmte Rahmen, z. B. [1, 2]; weglassen = alle
 $KAMERAS = [
     12345 => [
-        'stream'   => 'haustuer',
+        'art'      => 'snapshot',
+        // Hikvision: http://<ip>/ISAPI/Streaming/channels/101/picture
+        // Dahua:     http://<ip>/cgi-bin/snapshot.cgi
+        // Reolink:   http://<ip>/cgi-bin/api.cgi?cmd=Snap&channel=0&user=<u>&password=<p>
+        'url'      => 'http://192.168.178.XX/ISAPI/Streaming/channels/101/picture',
+        'benutzer' => 'admin',
+        'passwort' => 'geheim',
         'titel'    => 'Haustür',
         'text'     => 'Bewegung erkannt',
         'sekunden' => 30,
         'pause'    => 60,
         // 'rahmen' => [1],
     ],
-    // 23456 => ['stream' => 'einfahrt', 'titel' => 'Einfahrt', 'text' => 'Bewegung', 'sekunden' => 20, 'pause' => 120],
+    // 23456 => [
+    //     'art'   => 'rtsp',
+    //     // Hikvision Substream: rtsp://<u>:<p>@<ip>:554/Streaming/Channels/102
+    //     'url'   => 'rtsp://admin:geheim@192.168.178.YY:554/Streaming/Channels/102',
+    //     'titel' => 'Einfahrt', 'text' => 'Bewegung', 'sekunden' => 20, 'pause' => 120,
+    // ],
 ];
 
-// Bilder bei mehreren Auslösungen hintereinander aktualisieren?
-// 0 = nur ein Bild, sonst alle X Sekunden ein neues Bild, solange Bewegung anhält
+// Solange die Bewegung anhält, alle X Sekunden ein neues Bild schicken (0 = aus)
 const NACHLADEN_SEK = 0;
 
 // ---------------------------------------------------------------------------
@@ -63,9 +76,10 @@ if ($_IPS['SENDER'] === 'Execute') {
             IPS_SetEventActive($eid, true);
         }
     }
-    echo "Ereignisse eingerichtet. Sende Testbild der ersten Kamera …\n";
-    $varId = array_key_first($KAMERAS);
-    echo br_zeigen($KAMERAS[$varId], true) . "\n";
+    echo "Ereignisse eingerichtet. Testbild für jede Kamera:\n";
+    foreach ($KAMERAS as $varId => $k) {
+        echo ' - ' . $k['titel'] . ': ' . br_zeigen($k, true) . "\n";
+    }
     return;
 }
 
@@ -75,24 +89,22 @@ if ($_IPS['SENDER'] === 'Variable' && isset($KAMERAS[$_IPS['VARIABLE']])) {
     $varId = $_IPS['VARIABLE'];
     $k = $KAMERAS[$varId];
 
-    // Pause zwischen zwei Anzeigen
-    $last = br_letzte($self, $varId);
+    $last = br_hilfsvariable($self, 'BR_Last_' . $varId, 'Letzte Anzeige ' . $varId);
     if (time() - GetValueInteger($last) < ($k['pause'] ?? 60)) return;
     SetValueInteger($last, time());
 
     br_zeigen($k);
 
-    // Optional: solange Bewegung anhält, Bild aktualisieren
     if (NACHLADEN_SEK > 0) {
+        SetValueInteger(br_hilfsvariable($self, 'BR_Aktiv', 'Aktive Kamera'), $varId);
         IPS_SetScriptTimer($self, NACHLADEN_SEK);
-        SetValueInteger(br_aktiv($self), $varId);
     }
     return;
 }
 
 // Timer für das Nachladen
 if ($_IPS['SENDER'] === 'TimerEvent') {
-    $varId = GetValueInteger(br_aktiv($self));
+    $varId = GetValueInteger(br_hilfsvariable($self, 'BR_Aktiv', 'Aktive Kamera'));
     if ($varId && isset($KAMERAS[$varId]) && GetValue($varId)) {
         br_zeigen($KAMERAS[$varId]);
     } else {
@@ -102,6 +114,28 @@ if ($_IPS['SENDER'] === 'TimerEvent') {
 }
 
 // ---------------------------------------------------------------------------
+/** Standbild direkt von der Kamera holen (Basic oder Digest). */
+function br_snapshot(array $k): ?string
+{
+    $ch = curl_init($k['url']);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPAUTH       => CURLAUTH_ANY,       // Basic + Digest (Hikvision nutzt Digest)
+        CURLOPT_USERPWD        => ($k['benutzer'] ?? '') . ':' . ($k['passwort'] ?? ''),
+        CURLOPT_CONNECTTIMEOUT => 3,
+        CURLOPT_TIMEOUT        => 6,
+    ]);
+    $img  = curl_exec($ch);
+    $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $type = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+    curl_close($ch);
+    if ($img === false || $code !== 200 || stripos($type, 'image') === false) {
+        IPS_LogMessage('Bilderrahmen', "Kein Standbild von {$k['url']} (HTTP $code, $type)");
+        return null;
+    }
+    return $img;
+}
+
 function br_zeigen(array $k, bool $test = false): string
 {
     $data = [
@@ -109,55 +143,46 @@ function br_zeigen(array $k, bool $test = false): string
         'text'    => $k['text'] . ($test ? ' (Test)' : ''),
         'icon'    => '📷',
         'seconds' => $k['sekunden'] ?? 30,
-        // Zeitstempel verhindert, dass go2rtc/Proxy ein altes Bild liefert
-        'image'   => GO2RTC_URL . '/api/frame.jpeg?src=' . rawurlencode($k['stream']) . '&t=' . time(),
     ];
     if (!empty($k['rahmen'])) $data['frames'] = $k['rahmen'];
+
+    if (($k['art'] ?? 'snapshot') === 'rtsp') {
+        $data['rtsp'] = $k['url'];
+    } else {
+        $img = br_snapshot($k);
+        if ($img !== null) $data['imageData'] = base64_encode($img);
+    }
 
     $ctx = stream_context_create(['http' => [
         'method'        => 'POST',
         'header'        => "Content-Type: application/json\r\n"
                          . (BR_TOKEN !== '' ? 'Authorization: Bearer ' . BR_TOKEN . "\r\n" : ''),
         'content'       => json_encode($data),
-        'timeout'       => 8,
+        'timeout'       => 15,
         'ignore_errors' => true,
     ]]);
     $res = @file_get_contents(BR_URL . '/api/ips/notify', false, $ctx);
     if ($res === false) {
         IPS_LogMessage('Bilderrahmen', 'Server nicht erreichbar: ' . BR_URL);
-        return 'Fehler: Server nicht erreichbar';
+        return 'Fehler: Bilderrahmen-Server nicht erreichbar';
     }
     $json = json_decode($res, true);
-    if (is_array($json) && array_key_exists('image', $json) && $json['image'] === null) {
-        IPS_LogMessage('Bilderrahmen', 'Kein Kamerabild von go2rtc (Stream "' . $k['stream'] . '")');
-        return 'Hinweis gesendet, aber KEIN Kamerabild – go2rtc-Adresse/Streamname prüfen';
+    if (!is_array($json) || !array_key_exists('image', $json)) return 'Fehler: ' . $res;
+    if ($json['image'] === null) {
+        return 'Hinweis gesendet, aber OHNE Bild – Kamera-Adresse/Login prüfen (Meldungen-Log)';
     }
-    return 'Gesendet: ' . $res;
+    return 'ok, mit Bild';
 }
 
-/** Hilfsvariable "letzte Anzeige" pro Kamera (wird automatisch angelegt). */
-function br_letzte(int $self, int $varId): int
+/** Versteckte Hilfsvariable unter diesem Skript (wird automatisch angelegt). */
+function br_hilfsvariable(int $self, string $ident, string $name): int
 {
-    $ident = 'BR_Last_' . $varId;
     $id = @IPS_GetObjectIDByIdent($ident, $self);
     if ($id === false) {
         $id = IPS_CreateVariable(1);
         IPS_SetParent($id, $self);
         IPS_SetIdent($id, $ident);
-        IPS_SetName($id, 'Letzte Anzeige ' . $varId);
-        IPS_SetHidden($id, true);
-    }
-    return $id;
-}
-
-function br_aktiv(int $self): int
-{
-    $id = @IPS_GetObjectIDByIdent('BR_Aktiv', $self);
-    if ($id === false) {
-        $id = IPS_CreateVariable(1);
-        IPS_SetParent($id, $self);
-        IPS_SetIdent($id, 'BR_Aktiv');
-        IPS_SetName($id, 'Aktive Kamera');
+        IPS_SetName($id, $name);
         IPS_SetHidden($id, true);
     }
     return $id;

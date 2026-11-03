@@ -102,12 +102,13 @@ Optional schützt `IPS_TOKEN=...` in `/opt/bilderrahmen/.env` die Steuer-API; da
 | Methode | Pfad | Daten |
 |---|---|---|
 | POST | `/api/ips/presence` | `{"present": true/false}` – Rahmen mit „Bei Abwesenheit ausschalten“ gehen aus/an |
-| POST | `/api/ips/notify` | `{"text", "title"?, "icon"?, "seconds"? (15), "image"? (URL Kamerabild), "frames"? ([1,2])}` |
+| POST | `/api/ips/notify` | `{"text", "title"?, "icon"?, "seconds"? (15), "frames"? ([1,2])}` + optional Kamerabild: `imageData` (base64), `rtsp` (Server greift Einzelbild ab) oder `image` (HTTP-URL, Basic-Auth) |
 | DELETE | `/api/ips/notify` | alle Hinweise sofort ausblenden |
 | POST | `/api/ips/info` | `{"values": [{"key","label","value","unit"?}]}` – leerer `value` entfernt einen Wert |
 | GET | `/api/ips/status` | Anwesenheit, Info-Werte, welche Rahmen online sind |
 
-Beispiel-Skript für IP-Symcon:
+Fertige Skripte liegen in `ips/`: `Bilderrahmen.Info.ips.php` (Info-Leiste) und
+`Bilderrahmen.Bewegung.ips.php` (Kamerabild bei Bewegung). Kurzes Beispiel:
 
 ```php
 <?php
@@ -127,10 +128,10 @@ function br_post(string $path, array $data, string $method = 'POST') {
 // Anwesenheit (z. B. als Ereignis auf die Anwesenheitsvariable)
 br_post('/api/ips/presence', ['present' => GetValueBoolean(12345)]);
 
-// Klingel mit Kamerabild von go2rtc
+// Klingel mit Kamerabild direkt aus dem RTSP-Stream der Kamera
 br_post('/api/ips/notify', [
     'title' => 'Haustür', 'text' => 'Es hat geklingelt', 'icon' => '🔔', 'seconds' => 60,
-    'image' => 'http://192.168.178.XX:1984/api/frame.jpeg?src=haustuer',
+    'rtsp'  => 'rtsp://admin:passwort@192.168.178.XX:554/Streaming/Channels/102',
 ]);
 
 // Werte für die Info-Leiste (z. B. zyklisch alle 5 Minuten)

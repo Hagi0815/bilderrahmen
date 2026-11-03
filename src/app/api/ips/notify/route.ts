@@ -6,7 +6,11 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 // POST /api/ips/notify
-// { text, title?, icon?, seconds?, image?: "http://go2rtc:1984/api/frame.jpeg?src=haustuer", frames?: [1,2] }
+// { text, title?, icon?, seconds?, frames?: [1,2],
+//   Kamerabild (eins davon):
+//     imageData: "<base64 JPEG>"            – von IP-Symcon selbst geholt
+//     rtsp:      "rtsp://user:pass@cam/..." – Server greift ein Einzelbild ab (ffmpeg)
+//     image:     "http://user:pass@cam/snapshot.jpg" – Server lädt das Bild (Basic-Auth) }
 export async function POST(req: Request) {
   if (!checkToken(req)) return bad('Token falsch', 401);
   const body = await readBody(req);
