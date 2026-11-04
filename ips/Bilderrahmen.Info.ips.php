@@ -36,25 +36,17 @@ $WERTE = [
 // ---------------------------------------------------------------------------
 $self = $_IPS['SELF'];
 
-// Beim manuellen Ausführen: Ereignisse und Timer anlegen bzw. aktualisieren
+// Beim manuellen Ausführen: Ereignisse und Timer anlegen bzw. reparieren
 if ($_IPS['SENDER'] === 'Execute') {
+    br_aufraeumen($self);
     foreach ($WERTE as $w) {
         if (!IPS_VariableExists($w['id'])) {
             echo "Variable {$w['id']} ({$w['label']}) existiert nicht!\n";
             continue;
         }
-        $ident = 'BR_' . $w['id'];
-        $eid = @IPS_GetObjectIDByIdent($ident, $self);
-        if ($eid === false) {
-            $eid = IPS_CreateEvent(0);                 // ausgelöstes Ereignis
-            IPS_SetParent($eid, $self);
-            IPS_SetIdent($eid, $ident);
-            IPS_SetName($eid, 'Bilderrahmen: ' . $w['label']);
-            IPS_SetEventTrigger($eid, 1, $w['id']);   // 1 = bei Änderung
-            IPS_SetEventActive($eid, true);
-        }
+        br_ereignis($self, 'BR_' . $w['id'], 'Bilderrahmen: ' . $w['label'], $w['id']);
     }
-    IPS_SetScriptTimer($self, 300);                     // Sicherheitsnetz: alle 5 Minuten
+    br_timer($self, 300);                               // Sicherheitsnetz: alle 5 Minuten
     echo "Ereignisse und Timer eingerichtet.\n";
 }
 
@@ -88,4 +80,50 @@ if ($res === false) {
     IPS_LogMessage('Bilderrahmen', 'Server nicht erreichbar: ' . BR_URL);
 } elseif ($_IPS['SENDER'] === 'Execute') {
     echo "Gesendet: $res\n";
+}
+
+/** Seit IPS 6.0 nötig: Ereignis startet ausdrücklich das übergeordnete Skript ("Skript ausführen"). */
+function br_aktion(int $eid): void
+{
+    IPS_SetEventAction($eid, '{7938A5A2-0981-5FE0-BE6C-8AA610D654EB}', []);
+}
+
+/** Ausgelöstes Ereignis "bei Änderung" unter diesem Skript (legt an oder repariert). */
+function br_ereignis(int $self, string $ident, string $name, int $varId): int
+{
+    $eid = @IPS_GetObjectIDByIdent($ident, $self);
+    if ($eid === false) {
+        $eid = IPS_CreateEvent(0);
+        IPS_SetParent($eid, $self);
+        IPS_SetIdent($eid, $ident);
+        IPS_SetEventTrigger($eid, 1, $varId);   // 1 = bei Änderung
+    }
+    IPS_SetName($eid, $name);
+    br_aktion($eid);
+    IPS_SetEventActive($eid, true);
+    return $eid;
+}
+
+/** Zyklisches Ereignis unter diesem Skript, ersetzt IPS_SetScriptTimer (0 Sekunden = aus). */
+function br_timer(int $self, int $sekunden): void
+{
+    $eid = @IPS_GetObjectIDByIdent('BR_Timer', $self);
+    if ($eid === false) {
+        $eid = IPS_CreateEvent(1);
+        IPS_SetParent($eid, $self);
+        IPS_SetIdent($eid, 'BR_Timer');
+        IPS_SetName($eid, 'Bilderrahmen: Timer');
+    }
+    br_aktion($eid);
+    if ($sekunden > 0) IPS_SetEventCyclic($eid, 0, 0, 0, 0, 1, $sekunden);   // alle X Sekunden
+    IPS_SetEventActive($eid, $sekunden > 0);
+}
+
+/** Alte Ereignisse ohne Aktion reparieren und den alten Skript-Timer abschalten. */
+function br_aufraeumen(int $self): void
+{
+    IPS_SetScriptTimer($self, 0);
+    foreach (IPS_GetChildrenIDs($self) as $c) {
+        if (IPS_EventExists($c)) br_aktion($c);
+    }
 }
