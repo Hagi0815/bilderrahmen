@@ -1,5 +1,5 @@
 import { bus, type FrameEvent } from '@/lib/events';
-import { getFrame, seen } from '@/lib/frames';
+import { getFrame } from '@/lib/frames';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -28,7 +28,6 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       bus.on('event', onEvent);
       // Kommentarzeile hält die Verbindung über Proxys hinweg offen
       const ping = setInterval(() => {
-        seen(id);
         try {
           ctrl.enqueue(enc.encode(': ping\n\n'));
         } catch {

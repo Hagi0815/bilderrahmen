@@ -174,6 +174,7 @@ fetch_tool() {  # <datei im repo> <ziel>
 }
 fetch_tool bilderrahmen-power.py /usr/local/bin/bilderrahmen-power
 fetch_tool bilderrahmen-update.sh /usr/local/bin/bilderrahmen-update
+fetch_tool bilderrahmen-watchdog.py /usr/local/bin/bilderrahmen-watchdog
 KIOSK_UID="$(id -u "$KIOSK_USER")"
 cat >/etc/systemd/system/bilderrahmen-power.service <<EOF
 [Unit]
@@ -191,6 +192,51 @@ RestartSec=10
 
 [Install]
 WantedBy=bilderrahmen-kiosk.service
+EOF
+
+echo "==> Watchdog: Selbstheilung + Zustandsmeldung an den Server"
+cat >/etc/systemd/system/bilderrahmen-watchdog.service <<'EOF'
+[Unit]
+Description=Bilderrahmen Watchdog (WLAN, hängende Anzeige, Zustand)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/bilderrahmen-watchdog
+Restart=always
+RestartSec=10
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+echo "==> Hardware-Watchdog: Neustart, wenn der Pi komplett einfriert"
+if [[ -f /boot/firmware/config.txt ]]; then BOOTCFG=/boot/firmware/config.txt; else BOOTCFG=/boot/config.txt; fi
+grep -q "^dtparam=watchdog=on" "$BOOTCFG" || echo "dtparam=watchdog=on" >>"$BOOTCFG"
+mkdir -p /etc/systemd/system.conf.d
+cat >/etc/systemd/system.conf.d/bilderrahmen-watchdog.conf <<'EOF'
+[Manager]
+# Reagiert das System 15 s nicht, startet der Hardware-Watchdog des Pi neu
+RuntimeWatchdogSec=15
+RebootWatchdogSec=2min
+EOF
+
+echo "==> Systemprotokoll dauerhaft speichern (Ursachensuche nach einem Hänger)"
+mkdir -p /var/log/journal /etc/systemd/journald.conf.d
+cat >/etc/systemd/journald.conf.d/bilderrahmen.conf <<'EOF'
+[Journal]
+Storage=persistent
+# SD-Karte schonen
+SystemMaxUse=50M
+EOF
+systemctl restart systemd-journald || true
+
+echo "==> WLAN-Stromsparmodus aus (häufige Ursache für Verbindungsabbrüche)"
+mkdir -p /etc/NetworkManager/conf.d
+cat >/etc/NetworkManager/conf.d/bilderrahmen-wifi.conf <<'EOF'
+[connection]
+wifi.powersave = 2
 EOF
 
 echo "==> Nächtliches Update (03:00–04:00 Uhr)"
@@ -220,6 +266,8 @@ EOF
 systemctl daemon-reload
 systemctl disable getty@tty1.service >/dev/null 2>&1 || true
 systemctl enable bilderrahmen-kiosk.service bilderrahmen-power.service
+systemctl enable bilderrahmen-watchdog.service
+systemctl restart bilderrahmen-watchdog.service || true
 systemctl enable --now bilderrahmen-update.timer
 systemctl set-default graphical.target
 
@@ -231,5 +279,7 @@ echo
 echo "Fertig. Neustart mit: sudo reboot"
 echo "Logs ansehen:       journalctl -u bilderrahmen-kiosk -f"
 echo "Nachtruhe-Log:      journalctl -u bilderrahmen-power -f"
+echo "Zustand/Watchdog:   sudo bilderrahmen-watchdog status   (Log: journalctl -u bilderrahmen-watchdog)"
+echo "Letzter Absturz:    journalctl -b -1 -n 80"
 echo "Update von Hand:    sudo bilderrahmen-update      (Log: journalctl -u bilderrahmen-update)"
 echo "Bildschirm testen:  sudo -u $KIOSK_USER XDG_RUNTIME_DIR=/run/user/$KIOSK_UID bilderrahmen-power off   (bzw. on)"

@@ -36,6 +36,25 @@ export type Frame = {
   infoSize: number;
   clockSize: number;
   version: string;
+  status?: FrameStatus;
+};
+
+export type FrameStatus = {
+  piOnline: boolean;
+  displayOnline: boolean;
+  problem: string | null;
+  lastSeen: number | null;
+  health: {
+    receivedAt: number;
+    uptimeSec: number | null;
+    tempC: number | null;
+    undervoltageNow: boolean;
+    undervoltageSinceBoot: boolean;
+    wifiSignal: number | null;
+    bootReason: string | null;
+    lastAction: string | null;
+    lastActionAt: number | null;
+  } | null;
 };
 
 export type PlaylistItem = {

@@ -317,10 +317,15 @@ export default function FrameView({ id }: { id: number }) {
     fetchPlaylist();
     connect();
     const poll = setInterval(fetchPlaylist, FALLBACK_POLL_MS);
+    // Herzschlag: zeigt dem Watchdog auf dem Pi, dass die Seite noch reagiert
+    const alive = () => fetch(`/api/frames/${id}/alive`, { method: 'POST', cache: 'no-store' }).catch(() => {});
+    alive();
+    const heartbeat = setInterval(alive, 60_000);
     return () => {
       stopped = true;
       es?.close();
       clearInterval(poll);
+      clearInterval(heartbeat);
       clearTimeout(refetch);
       clearTimeout(timerRef.current);
     };

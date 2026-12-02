@@ -134,6 +134,39 @@ function SizeSelect(props: { label: string; value: number; onChange: (v: number)
   );
 }
 
+const ago = (ms: number | null) => {
+  if (!ms) return 'nie';
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 90) return 'gerade eben';
+  if (s < 3600) return `vor ${Math.round(s / 60)} Min.`;
+  if (s < 86400) return `vor ${Math.round(s / 3600)} Std.`;
+  return new Date(ms).toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+};
+
+function StatusLine({ s }: { s: NonNullable<Frame['status']> }) {
+  const h = s.health;
+  const ok = s.displayOnline && !s.problem;
+  const parts: string[] = [];
+  if (h && s.piOnline) {
+    if (h.tempC !== null) parts.push(`${Math.round(h.tempC)} °C`);
+    if (h.wifiSignal !== null) parts.push(`WLAN ${h.wifiSignal} %`);
+    if (h.uptimeSec !== null) parts.push(`läuft seit ${h.uptimeSec < 86400 ? Math.round(h.uptimeSec / 3600) + ' Std.' : Math.round(h.uptimeSec / 86400) + ' Tagen'}`);
+  }
+  return (
+    <div className="status-line">
+      <span className={`dot ${ok ? 'ok' : s.displayOnline || s.piOnline ? 'warn' : 'bad'}`} />
+      <div>
+        <b>{s.problem ?? (s.displayOnline ? 'Online' : 'Offline')}</b>
+        {!s.displayOnline && <> · zuletzt {ago(s.lastSeen)}</>}
+        {parts.length > 0 && <span className="hint"> · {parts.join(' · ')}</span>}
+        {!h && <div className="hint">Watchdog auf dem Pi noch nicht eingerichtet</div>}
+        {h?.bootReason === 'watchdog' && <div className="hint">Letzter Neustart durch den Watchdog</div>}
+        {h?.lastAction && <div className="hint">Selbstheilung {ago(h.lastActionAt)}: {h.lastAction}</div>}
+      </div>
+    </div>
+  );
+}
+
 function Toggle(props: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="switch">
@@ -180,6 +213,8 @@ function FrameCard(props: { frame: Frame; albums: Album[]; origin: string; onCha
         <span>Name</span>
         <input className="input" value={f.name} maxLength={40} onChange={(e) => set('name', e.target.value)} />
       </label>
+
+      {f.status && <StatusLine s={f.status} />}
 
       <div className="field">
         <span>Adresse für den Raspberry Pi</span>

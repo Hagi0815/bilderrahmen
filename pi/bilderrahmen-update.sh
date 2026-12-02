@@ -12,7 +12,7 @@ set -euo pipefail
 
 REPO_RAW="${REPO_RAW:-https://raw.githubusercontent.com/Hagi0815/bilderrahmen/main/pi}"
 STATE_DIR=/var/lib/bilderrahmen
-FILES=(setup.sh bilderrahmen-power.py bilderrahmen-update.sh)
+FILES=(setup.sh bilderrahmen-power.py bilderrahmen-update.sh bilderrahmen-watchdog.py)
 
 [[ $EUID -eq 0 ]] || { echo "Bitte mit sudo ausführen." >&2; exit 1; }
 # shellcheck disable=SC1091

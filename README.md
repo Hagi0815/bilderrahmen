@@ -82,6 +82,28 @@ Einstellungen des Pi stehen in `/etc/bilderrahmen.conf` (URL, Drehung, `CEC=auto
   und laden sich innerhalb weniger Sekunden selbst neu – auf den Pis ist dafür nichts zu tun.
 - **Pi-Einrichtung** (Kiosk, Nachtruhe-Dienst): aktualisiert sich nachts selbst.
 
+## Überwachung & Selbstheilung
+
+Auf jedem Pi läuft `bilderrahmen-watchdog` (als root) und meldet jede Minute Temperatur,
+Unterspannung, WLAN-Signal, Laufzeit und den Grund des letzten Starts an den Server.
+
+| Problem | Reaktion |
+|---|---|
+| Pi friert komplett ein | Hardware-Watchdog startet nach ~15 s neu (`RuntimeWatchdogSec`) |
+| WLAN weg (Router nicht erreichbar) | nach 2 Min. WLAN neu verbinden, nach 10 Min. Neustart |
+| Server weg, Router erreichbar | abwarten – liegt nicht am Pi |
+| Rahmen-Seite hängt (kein Herzschlag > 4 Min.) | Browser neu starten; 3× in einer Stunde → Neustart (max. 1× in 6 Std.) |
+
+Außerdem: WLAN-Stromsparmodus aus, Systemprotokoll dauerhaft (`journalctl -b -1` zeigt das Ende des
+letzten Starts – nach einem Hänger die erste Anlaufstelle).
+
+Zustand ansehen: in der App unter ⚙︎ beim Bildschirm, auf dem Pi mit `sudo bilderrahmen-watchdog status`,
+in IP-Symcon mit `ips/Bilderrahmen.Ueberwachung.ips.php` (Variablen Online, Problem, Temperatur,
+Unterspannung, WLAN … und optional Strom-Neustart über eine schaltbare Steckdose).
+
+**Häufigste Ursache für Hänger beim Pi 3 ist ein zu schwaches Netzteil** (Unterspannung).
+Wird „Unterspannung“ gemeldet: original Raspberry-Pi-Netzteil (5,1 V / 2,5 A) und kurzes, dickes Kabel verwenden.
+
 ## Inhalte
 
 - **Hochformat-Paare:** Auf Querformat-Bildschirmen werden zwei Hochformat-Fotos nebeneinander gezeigt.
