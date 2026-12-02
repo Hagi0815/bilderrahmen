@@ -8,6 +8,8 @@ export type PiHealth = {
   throttled: string | null; // vcgencmd get_throttled, z. B. "0x50005"
   undervoltageNow: boolean;
   undervoltageSinceBoot: boolean;
+  hotThrottleNow: boolean; // Temperatur-Drosselung aktiv (Bit 3) oder gedrosselt (Bit 2)
+  hotThrottleSinceBoot: boolean;
   memAvailMb: number | null;
   wifiSignal: number | null; // Prozent
   bootReason: string | null; // z. B. "watchdog", "normal"
@@ -30,6 +32,8 @@ export function saveHealth(frameId: number, body: Record<string, unknown>) {
     throttled,
     undervoltageNow: !!(bits & 0x1),
     undervoltageSinceBoot: !!(bits & 0x10000),
+    hotThrottleNow: !!(bits & 0x8) || (!!(bits & 0x4) && !(bits & 0x1)),
+    hotThrottleSinceBoot: !!(bits & 0x80000),
     memAvailMb: num(body.memAvailMb),
     wifiSignal: num(body.wifiSignal),
     bootReason: str(body.bootReason),
@@ -59,7 +63,8 @@ export function frameStatus(f: FrameRow) {
   else if (piOnline && !displayOnline) problem = 'Anzeige hängt (Pi läuft)';
   else if (health?.undervoltageNow) problem = 'Unterspannung';
   else if (health?.undervoltageSinceBoot) problem = 'Unterspannung seit Start';
-  else if (health?.tempC && health.tempC >= 80) problem = 'Überhitzung';
+  else if (health?.hotThrottleNow || (health?.tempC && health.tempC >= 80)) problem = 'Überhitzung (gedrosselt)';
+  else if (health?.hotThrottleSinceBoot) problem = 'War überhitzt seit Start';
   return {
     online: displayOnline,
     piOnline,
