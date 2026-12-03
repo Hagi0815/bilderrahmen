@@ -239,6 +239,13 @@ cat >/etc/NetworkManager/conf.d/bilderrahmen-wifi.conf <<'EOF'
 wifi.powersave = 2
 EOF
 
+echo "==> WLAN-Treiber stabilisieren (bekannte Abbrüche des Pi-WLAN mit Mesh/WPA3)"
+# roamoff=1            : Roaming im Treiber aus (Fritz!-Mesh-Wechsel lassen den Chip sonst hängen)
+# feature_disable=0x82000 : SAE (WPA3) und Offload-Funktionen aus, die zu Abbrüchen führen
+cat >/etc/modprobe.d/bilderrahmen-brcmfmac.conf <<'EOF'
+options brcmfmac roamoff=1 feature_disable=0x82000
+EOF
+
 echo "==> Nächtliches Update (03:00–04:00 Uhr)"
 cat >/etc/systemd/system/bilderrahmen-update.service <<'EOF'
 [Unit]
