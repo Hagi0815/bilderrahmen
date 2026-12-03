@@ -28,8 +28,9 @@ CONF = os.environ.get("BR_CONF", "/etc/bilderrahmen.conf")
 STATE = os.environ.get("BR_STATE", "/var/lib/bilderrahmen/watchdog.json")
 
 INTERVAL = 30
-WIFI_RESTART_AFTER = 120         # s ohne Server + ohne Router
-REBOOT_NO_NET_AFTER = 600        # s ohne Netz
+WIFI_RESTART_AFTER = 90          # s ohne Server + ohne Router -> WLAN aus/an
+DRIVER_RELOAD_AFTER = 210        # s -> WLAN-Treiber (brcmfmac) neu laden
+REBOOT_NO_NET_AFTER = 360        # s ohne Netz -> Neustart
 DISPLAY_STALE_AFTER = 240        # s ohne Herzschlag der Rahmen-Seite
 KIOSK_GRACE = 180                # s nach (Neu)start des Kiosk nicht eingreifen
 MAX_KIOSK_RESTARTS_PER_HOUR = 3
@@ -175,6 +176,7 @@ def main():
 
     offline_since = None
     wifi_restarted_at = 0.0
+    driver_reloaded = False
 
     while True:
         now = time.time()
@@ -201,6 +203,13 @@ def main():
             if down >= WIFI_RESTART_AFTER and not gateway_ok():
                 if down >= REBOOT_NO_NET_AFTER:
                     reboot(st, f"seit {int(down // 60)} Min. kein Netzwerk")
+                elif down >= DRIVER_RELOAD_AFTER and not driver_reloaded:
+                    # typischer Pi-3-Fehler: WLAN-Chip/Firmware hängt -> Treiber neu laden
+                    act(st, "WLAN-Treiber neu geladen (kein Netzwerk)", ms_now)
+                    run(["modprobe", "-r", "brcmfmac"], 20)
+                    time.sleep(2)
+                    run(["modprobe", "brcmfmac"], 20)
+                    driver_reloaded = True
                 elif now - wifi_restarted_at > 300:
                     act(st, "WLAN neu verbunden (kein Netzwerk)", ms_now)
                     run(["nmcli", "radio", "wifi", "off"], 10)
@@ -210,7 +219,10 @@ def main():
         else:
             if offline_since is not None:
                 log(f"Server wieder erreichbar nach {int(now - offline_since)} s")
+                st["netLosses"] = (st.get("netLosses") or 0) + 1
+                save_state(st)
             offline_since = None
+            driver_reloaded = False
 
             # Hängt die Anzeige? (Server-Zeit verwenden, Uhren können abweichen)
             last_seen = resp.get("lastSeen")

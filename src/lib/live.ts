@@ -10,8 +10,10 @@ import crypto from 'node:crypto';
  * - Die RTSP-Adresse (mit Passwort) bleibt auf dem Server; der Rahmen sieht nur eine ID.
  */
 
-const WIDTH = Number(process.env.LIVE_WIDTH || 640);
-const FPS = Number(process.env.LIVE_FPS || 8);
+// Bewusst sparsam: das WLAN des Pi 3 steigt unter Dauerlast gerne aus
+const WIDTH = Number(process.env.LIVE_WIDTH || 480);
+const FPS = Number(process.env.LIVE_FPS || 6);
+const QUALITY = String(process.env.LIVE_QUALITY || 10); // MJPEG -q:v, höher = kleiner
 const IDLE_STOP_MS = 10_000; // ohne Zuschauer noch so lange weiterlaufen lassen
 
 type Client = { write: (jpeg: Buffer) => void; end: () => void };
@@ -66,7 +68,7 @@ function start(s: Stream) {
       '-i', s.url,
       '-an',
       '-vf', `fps=${FPS},scale=${WIDTH}:-2`,
-      '-q:v', '7',
+      '-q:v', QUALITY,
       '-f', 'image2pipe', '-c:v', 'mjpeg',
       'pipe:1',
     ],
