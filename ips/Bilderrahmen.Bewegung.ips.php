@@ -10,6 +10,7 @@
  * Zwei Wege zum Bild (pro Kamera wählbar):
  *   'snapshot' : IP-Symcon holt das Standbild selbst von der Kamera (Basic- und Digest-Login,
  *                z. B. Hikvision) und schickt es an den Bilderrahmen.   <- empfohlen, schnell
+ *   'live'     : Livebild aus dem RTSP-Stream für die Anzeigezeit (Server streamt, ca. 8 Bilder/s).
  *   'rtsp'     : Der Bilderrahmen-Server greift ein Einzelbild aus dem RTSP-Stream ab (ffmpeg).
  *                Für Kameras ohne Standbild-Adresse. Dauert 1–3 Sekunden.
  */
@@ -21,7 +22,7 @@ const BR_URL   = 'http://192.168.178.185:3000';   // Bilderrahmen-Server direkt 
 const BR_TOKEN = '';                               // nur nötig, wenn IPS_TOKEN gesetzt ist
 
 // Bewegungs-Variable => Kamera
-//   art      : 'snapshot' oder 'rtsp'
+//   art      : 'live' (Livebild), 'snapshot' oder 'rtsp' (je ein Standbild)
 //   url      : snapshot: Standbild-Adresse, rtsp: Stream-Adresse (siehe Beispiele)
 //   benutzer / passwort : Login der Kamera (bei rtsp stattdessen in die URL schreiben)
 //   titel, text : Inhalt des Hinweises
@@ -43,6 +44,12 @@ $KAMERAS = [
         'pause'    => 60,
         // 'rahmen' => [1],
     ],
+    // Livebild für die Anzeigezeit (empfohlen: Substream):
+    // 34567 => [
+    //     'art'      => 'live',
+    //     'url'      => 'rtsp://admin:geheim@192.168.178.YY:554/Streaming/Channels/102',
+    //     'titel'    => 'Haustür', 'text' => 'Bewegung erkannt', 'sekunden' => 30, 'pause' => 60,
+    // ],
     // 23456 => [
     //     'art'   => 'rtsp',
     //     // Hikvision Substream: rtsp://<u>:<p>@<ip>:554/Streaming/Channels/102
@@ -51,7 +58,8 @@ $KAMERAS = [
     // ],
 ];
 
-// Solange die Bewegung anhält, alle X Sekunden ein neues Bild schicken (0 = aus)
+// Nur für Standbilder: solange die Bewegung anhält, alle X Sekunden ein neues Bild (0 = aus)
+// Beim Livebild nicht nötig.
 const NACHLADEN_SEK = 0;
 
 // ---------------------------------------------------------------------------
@@ -139,7 +147,9 @@ function br_zeigen(array $k, bool $test = false): string
     ];
     if (!empty($k['rahmen'])) $data['frames'] = $k['rahmen'];
 
-    if (($k['art'] ?? 'snapshot') === 'rtsp') {
+    if (($k['art'] ?? 'snapshot') === 'live') {
+        $data['live'] = $k['url'];          // Server streamt das Livebild für 'sekunden'
+    } elseif (($k['art'] ?? 'snapshot') === 'rtsp') {
         $data['rtsp'] = $k['url'];
     } else {
         $img = br_snapshot($k);
@@ -161,6 +171,7 @@ function br_zeigen(array $k, bool $test = false): string
     }
     $json = json_decode($res, true);
     if (!is_array($json) || !array_key_exists('image', $json)) return 'Fehler: ' . $res;
+    if (!empty($json['live'])) return 'ok, Livebild läuft';
     if ($json['image'] === null) {
         return 'Hinweis gesendet, aber OHNE Bild – Kamera-Adresse/Login prüfen (Meldungen-Log)';
     }

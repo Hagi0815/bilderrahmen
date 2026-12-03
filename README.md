@@ -124,7 +124,7 @@ Optional schützt `IPS_TOKEN=...` in `/opt/bilderrahmen/.env` die Steuer-API; da
 | Methode | Pfad | Daten |
 |---|---|---|
 | POST | `/api/ips/presence` | `{"present": true/false}` – Rahmen mit „Bei Abwesenheit ausschalten“ gehen aus/an |
-| POST | `/api/ips/notify` | `{"text", "title"?, "icon"?, "seconds"? (15), "frames"? ([1,2])}` + optional Kamerabild: `imageData` (base64), `rtsp` (Server greift Einzelbild ab) oder `image` (HTTP-URL, Basic-Auth) |
+| POST | `/api/ips/notify` | `{"text", "title"?, "icon"?, "seconds"? (15), "frames"? ([1,2])}` + optional Kamerabild: `imageData` (base64), `rtsp` (Server greift Einzelbild ab), `image` (HTTP-URL, Basic-Auth) oder `live` (RTSP-Adresse → Livebild für die Anzeigezeit) |
 | DELETE | `/api/ips/notify` | alle Hinweise sofort ausblenden |
 | POST | `/api/ips/info` | `{"values": [{"key","label","value","unit"?}]}` – leerer `value` entfernt einen Wert |
 | GET | `/api/ips/status` | Anwesenheit, Info-Werte, welche Rahmen online sind |
