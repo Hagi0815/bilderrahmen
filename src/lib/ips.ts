@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DIRS, getSetting, setSetting } from './db';
 import { broadcast, type InfoValue, type Notification } from './events';
+import { registerLive, stopAll } from './live';
 
 /**
  * Optionaler Schutz für die Steuer-API: IPS_TOKEN in .env setzen und
@@ -145,7 +146,11 @@ export async function addNotification(body: Record<string, unknown>) {
   const seconds = Math.min(600, Math.max(3, Number(body.seconds) || 15));
   const frames = Array.isArray(body.frames) ? body.frames.map(Number).filter((n) => Number.isInteger(n)) : null;
 
-  const image = await snapshotFrom(body, id);
+  const until = Date.now() + seconds * 1000;
+  // Livebild: RTSP-Adresse unter "live" -> Server streamt für die Anzeigezeit
+  const live =
+    typeof body.live === 'string' && /^rtsps?:\/\//.test(body.live) ? registerLive(body.live, until) : null;
+  const image = live ? null : await snapshotFrom(body, id);
 
   const n: Notification = {
     id,
@@ -153,7 +158,8 @@ export async function addNotification(body: Record<string, unknown>) {
     text,
     icon: body.icon ? String(body.icon).slice(0, 8) : null,
     image,
-    until: Date.now() + seconds * 1000,
+    live,
+    until,
     frames: frames && frames.length ? frames : null,
   };
   const keep = activeNotifications().slice(-9);
@@ -165,6 +171,7 @@ export async function addNotification(body: Record<string, unknown>) {
 
 export function clearNotifications() {
   setSetting('notifications', []);
+  stopAll();
   broadcast({ type: 'notify', notification: { id: 'clear', title: null, text: '', icon: null, image: null, until: 0, frames: null } });
 }
 

@@ -77,6 +77,7 @@ export type Notification = {
   text: string;
   icon: string | null;
   image: string | null;
+  live?: string | null; // MJPEG-Livebild /api/live/<id>
   until: number;
   frames: number[] | null;
 };

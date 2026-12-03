@@ -399,9 +399,11 @@ export default function FrameView({ id }: { id: number }) {
       )}
 
       {note && (
-        <div className={`${styles.note} ${note.image ? styles.noteImage : ''}`} role="alert" key={note.id}>
+        <div className={`${styles.note} ${note.image || note.live ? styles.noteImage : ''}`} role="alert" key={note.id}>
+          {/* Livebild (MJPEG) bzw. Standbild; beim Ausblenden schließt der Browser den Stream */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {note.image && <img src={note.image} alt="" className={styles.noteImg} />}
+          {(note.live || note.image) && <img src={(note.live || note.image)!} alt="" className={styles.noteImg} />}
+          {note.live && <span className={styles.liveBadge}>LIVE</span>}
           <div className={styles.noteBody}>
             {note.icon && <span className={styles.noteIcon}>{note.icon}</span>}
             <div>

@@ -131,6 +131,7 @@
 }
 
 .noteImage {
+  position: relative;
   /* so begrenzt, dass Uhr/Info-Leiste unten frei bleibt */
   width: min(60vw, 95vh);
 }
@@ -180,4 +181,17 @@
   text-align: center;
   color: #8a7d70;
   font: 400 clamp(16px, 2vw, 28px) / 1.4 system-ui, sans-serif;
+}
+
+.liveBadge {
+  position: absolute;
+  top: 0.6em;
+  left: 0.6em;
+  padding: 0.15em 0.55em;
+  border-radius: 0.3em;
+  background: #d93a2b;
+  color: #fff;
+  font-size: 0.55em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
 }
